@@ -1,0 +1,29 @@
+# Local configuration and docs
+/local.properties
+/docs/*
+/test/
+
+# Build outputs
+/target/
+build/
+.gradle/
+.kotlin/
+.cxx/
+.externalNativeBuild/
+*.apk
+*.aab
+
+# Signing
+*.keystore
+*.jks
+
+# IDE and OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Python tooling (tools/*.py)
+__pycache__/
+*.py[cod]
