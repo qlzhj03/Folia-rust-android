@@ -30,6 +30,10 @@ Folia-rust-android 是 Folia 的手机原生实现：页面按竖屏与单手操
 | 构建 | Gradle 9.9.3 + AGP 9.5.3，JDK 25，cargo-ndk 4.1.2，NDK 30.0.16248370 |
 | 系统版本 | minSdk 26（Android 8.0）/ targetSdk 37 / compileSdk 37.2，支持 `arm64-v8a` / `armeabi-v7a` / `x86_64` / `x86` |
 
+## 文档
+
+- [跨平台开发硬性规定](docs/cross-platform.md)
+
 ## 构建
 
 准备 JDK 25、Rust 1.100.1（含目标 Android 架构 stdlib）、cargo-ndk 4.1.2，以及 Android SDK 37.2、build-tools 37.0.0、NDK 30.0.16248370。
