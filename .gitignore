@@ -12,6 +12,8 @@ build/
 .externalNativeBuild/
 *.apk
 *.aab
+.screenshots/
+
 
 # Signing
 *.keystore
