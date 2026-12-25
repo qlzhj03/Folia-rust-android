@@ -1,0 +1,41 @@
+# AGENTS.md
+
+Folia 的 Android 移植：Kotlin/Compose 界面 + Android Media3 外壳，业务逻辑与渲染核心在 Rust `crates/` 中。改动架构前先读 `docs/cross-platform.md`，其中的规定是硬性约束。
+
+## 硬性约束
+
+- **Rust 中禁止 `unwrap`/`expect`/`panic`/`dbg!`/`println!`/`eprintln!` 和 `unsafe`。** 工作区 lint 已拒绝这些用法（见 `Cargo.toml`），CI 会对所有 target 以 `-D warnings` 运行 clippy。请使用真正的错误处理。
+- 业务逻辑放在 `crates/`，不要写进 Kotlin。`crates/folia-bridge` 中的 UniFFI 接口绝不能暴露 Android 类型（`Context`、`Surface`、`Bitmap` 等）；路径以字符串形式传入。
+- JNI/NDK 依赖和代码必须用 `target_os = "android"` 条件隔离（见 `docs/cross-platform.md`）。共享 crate 至少要能面向桌面 Linux 构建。
+- `crates/keyring` 和 `crates/cryoglyph` 是本地 `[patch.crates-io]` 替换（分别用于 Android 密钥库支持和字形渲染补丁）。不要删除它们，也不要新增其他单平台全局 patch。
+- `crates/folia-i18n`：`zh-TW` 在构建时由 `locales/zh-CN.toml` 自动生成；只编辑 `locales/en.toml` 和 `locales/zh-CN.toml`。
+
+## 构建与 CI 命令
+
+- 宿主机 lint/检查（与 CI 一致）：
+  ```bash
+  cargo fmt --all --check
+  cargo clippy --workspace --all-targets -- -D warnings
+  ```
+  在 Debian/Ubuntu 上需先安装 `pkg-config libasound2-dev`。
+- Android release APK：`./gradlew assembleRelease`（默认 ABI 为 `arm64-v8a`；可用 `-Pfolia.abi=x86_64` 等指定其他 ABI）。需要 JDK 25、Rust 1.100.1（含 Android stdlib）、cargo-ndk 4.1.2、NDK 30.0.16248370、SDK 37.2，以及在 `local.properties` 中配置 `sdk.dir` 或设置 `ANDROID_HOME`。
+- Gradle 构建会自动执行：
+  1. 运行 `cargo ndk -t <abi> --platform 26 build --locked -p folia-bridge --lib`（release/debug 与构建类型对应），
+  2. 将 `libfolia_bridge.so` 复制并 strip 后放入 APK（Cargo 输出保持未 strip，供 UniFFI 读取元数据），
+  3. 运行 `cargo run --locked -p folia-bindgen -- generate ...`，生成包名为 `com.qlzhj03.folia.bridge` 的 Kotlin 绑定。
+  不要手改生成的绑定。构建使用 `--locked`；如需更新依赖请有意更新 `Cargo.lock`。
+- Release 签名从 Gradle 属性、环境变量或 `local.properties` 读取 `RELEASE_STORE_FILE`、`RELEASE_STORE_PASSWORD`、`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD`；缺省会静默回退到 debug 签名。版本覆盖：`-Pfolia.versionName=... -Pfolia.versionCode=...`。
+- 如果所选 NDK 未自带 libclang，需要设置 `LIBCLANG_PATH` 或 `rust.libclang`。
+- Android bridge clippy（CI 命令，在仓库根目录运行）：
+  ```bash
+  cargo ndk -t arm64-v8a --platform 26 clippy -p folia-bridge -- -D warnings
+  ```
+
+## 仓库结构与注意事项
+
+- `crates/`：工作区成员为 `crates/*`，edition 2024，工具链锁定 1.100.1（`rustfmt.toml` 最大行宽 120）。
+  - `folia-bridge`：UniFFI 导出层与 Android JNI 层（`src/android.rs`、`src/monet.rs`）；`folia-bindgen` 是 Gradle 调用的、仅在宿主机运行的 UniFFI 生成器。
+- `app/src/main/java/com/lab/hv` 和 `com/lab/xui` 是随应用一起编译的 SalamPlayer Java 辅助代码（歌词/文字/贝塞尔相关）；保持与 Kotlin 源码兼容。
+- 着色器：`crates/folia-render/shaders/**/*.wgsl` 在 Rust 编译期通过 `include_str!` 内嵌进 `crates/folia-render`；`app/src/main/assets/shaders/*` 是 Kotlin 渲染器单独加载的 Android GLSL。修改前确认改的是哪条管线。
+- `crates/folia-player` 含原生 C++（`native/`）和 `UPSTREAM.md`；Android 输出在 `android_output.rs`，桌面端使用 `cpal`。
+- `tools/` 下的宿主机回归脚本会用**Gradle 缓存中的 Kotlin 编译器 jar** 编译纯 Kotlin 运动测试，并通过 `tools/motion_native.py` 用 `rustc` 构建一个小的 `folia-spatial` cdylib，因此需在 Gradle 缓存生成后从仓库根目录运行：`python3 tools/check-collection-motion.py`（还有 `check-corner-motion.py`、`check-cover-mipmaps.py`、`check-music-bar-motion.py`）。这些脚本需要 PATH 或 `JAVA_HOME` 中有 Java，且不依赖 Android 运行时。
