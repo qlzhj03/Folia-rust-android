@@ -8,6 +8,7 @@ use folia_core::{AudioQuality, Track};
 use folia_lyrics::Format;
 use serde_json::{Value, json};
 
+use super::super::util::md5_hex;
 use super::client::{self, Body, CLIENT_KEY, Client, Credential, PREFIX};
 use super::{collection, image, text, track, tracks};
 use crate::ProviderLyrics;
@@ -39,11 +40,6 @@ fn qr_params() -> Vec<(&'static str, String)> {
         ("app_identity", md5_hex("com.luna.music.car")),
         ("signature", "cf9024ea72d9c71813238b13ea107a3d".to_owned()),
     ]
-}
-
-fn md5_hex(text: &str) -> String {
-    use md5::{Digest, Md5};
-    Md5::digest(text.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn url(base: &str, params: &[(&str, String)]) -> Result<reqwest::Url, OmniError> {

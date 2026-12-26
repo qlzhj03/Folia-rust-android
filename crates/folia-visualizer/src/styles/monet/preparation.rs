@@ -6,7 +6,7 @@ use super::{
     text,
 };
 use crate::{MonetAppearance, Typography};
-use folia_core::Line;
+use folia_core::{Line, WordColor};
 use std::{
     collections::{HashSet, VecDeque},
     sync::Arc,
@@ -25,7 +25,7 @@ struct Job {
     lyric_px: f32,
     translation_px: f32,
     typography: Typography,
-    colors: Vec<crate::monet_appearance::WordColor>,
+    colors: Vec<WordColor>,
     keywords: bool,
 }
 struct Ready {

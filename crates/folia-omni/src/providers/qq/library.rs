@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use super::musicu::{self, Client};
 use super::{SongKey, album, pick, playlist, qrc, text, track, tracks};
 use crate::ProviderLyrics;
+use crate::providers::util::{date_millis, random_bytes};
 use crate::{
     Account, AudioSource, Collection, CollectionDetail, CollectionKind, ExploreEntry, ExploreSection, OmniError, Page,
     RadioFeed, Shelf,
@@ -119,7 +120,7 @@ async fn anonymous_search(client: &Client, keyword: &str, page: u32, size: u32) 
 
 pub(super) fn search_param(keyword: &str, page: u32, size: u32, kind: u32) -> Value {
     // `searchIdOf` in qq-music-api 3.3.3: eighteen decimal digits with a nonzero first digit.
-    let random = musicu::random_bytes(18);
+    let random = random_bytes(18);
     let search_id: String = random
         .into_iter()
         .enumerate()
@@ -805,19 +806,4 @@ fn chart(raw: &Value) -> Option<Collection> {
         description: text(raw, &["updateTime", "intro"]),
         owned: false,
     })
-}
-
-/// A `YYYY-MM-DD` date in milliseconds since the epoch.
-fn date_millis(text: &str) -> Option<i64> {
-    let mut parts = text.get(..10)?.split('-').map(|part| part.parse::<i64>().ok());
-    let (year, month, day) = (parts.next()??, parts.next()??, parts.next()??);
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
-        return None;
-    }
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let doy = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    Some((era * 146_097 + doe - 719_468) * 86_400_000)
 }

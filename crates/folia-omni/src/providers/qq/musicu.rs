@@ -4,15 +4,13 @@
 use std::sync::{Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use aes::Aes128;
-use aes::cipher::{BlockCipherEncrypt, KeyInit};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use md5::{Digest, Md5};
 use num_bigint::BigUint;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::super::util::{cbc_encrypt, md5_hex, random_bytes};
 use crate::OmniError;
 
 pub const MUSICU: &str = "https://u.y.qq.com/cgi-bin/musicu.fcg";
@@ -583,28 +581,6 @@ fn rsa_pkcs1(message: &[u8]) -> Result<Vec<u8>, OmniError> {
     Ok(out)
 }
 
-/// AES-128-CBC with PKCS#7.
-fn cbc_encrypt(key: &[u8], iv: &[u8], plain: &[u8]) -> Vec<u8> {
-    let Ok(cipher) = Aes128::new_from_slice(key) else { return Vec::new() };
-    let mut message = plain.to_vec();
-    let pad = 16 - message.len() % 16;
-    message.extend(std::iter::repeat_n(pad as u8, pad));
-    let mut previous = [0u8; 16];
-    previous.copy_from_slice(iv);
-    for block in message.as_chunks_mut::<16>().0 {
-        for (byte, prior) in block.iter_mut().zip(previous) {
-            *byte ^= prior;
-        }
-        cipher.encrypt_block(block.into());
-        previous = *block;
-    }
-    message
-}
-
-pub fn md5_hex(text: &str) -> String {
-    Md5::digest(text.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
 pub fn random_hex(len: usize) -> String {
     random_bytes(len.div_ceil(2)).iter().map(|byte| format!("{byte:02x}")).collect::<String>()[..len].to_owned()
 }
@@ -618,22 +594,6 @@ fn random_below(limit: u64) -> u64 {
     let mut word = [0u8; 8];
     word.copy_from_slice(&bytes);
     u64::from_be_bytes(word) % limit.max(1)
-}
-
-/// Random bytes from the standard library's per-process random hasher keys and the clock.
-pub fn random_bytes(len: usize) -> Vec<u8> {
-    use std::hash::{BuildHasher, Hasher};
-    let mut bytes = Vec::with_capacity(len + 8);
-    let mut round = 0u64;
-    while bytes.len() < len {
-        let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-        hasher.write_u64(round);
-        hasher.write_u128(SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos());
-        bytes.extend_from_slice(&hasher.finish().to_be_bytes());
-        round += 1;
-    }
-    bytes.truncate(len);
-    bytes
 }
 
 pub fn now_secs() -> u64 {

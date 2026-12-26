@@ -27,7 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-internal enum class SceneGlyph { Back, Open, Play, Retry, Locate, Rhine, Map, Next, Star, Dislike, Close, Check, Settings, User, Logout, Music, Folder, Edit }
+internal enum class SceneGlyph { Back, Open, Play, Retry, Rhine, Map, Next, Star, Dislike, Close, Check, Settings, User, Logout, Music, Folder, Edit }
 @Composable
 internal fun sceneInk(dark: Boolean) = MaterialTheme.colorScheme.onSurface
 
@@ -89,7 +89,6 @@ internal fun DrawScope.drawSceneGlyph(glyph: SceneGlyph, ink: Color) {
         SceneGlyph.Close -> {line(7f,7f,17f,17f);line(17f,7f,7f,17f)}
         SceneGlyph.Check -> path(5f,12f,10f,17f,19f,7f)
         SceneGlyph.Retry -> { drawArc(ink,35f,290f,false,Offset(5f,5f),Size(14f,14f),style=Stroke(1.8f,cap=StrokeCap.Round));path(19f,4f,19f,9f,14f,9f) }
-        SceneGlyph.Locate -> {drawCircle(ink,6f,Offset(12f,12f),style=Stroke(1.8f));drawCircle(ink,1.5f,Offset(12f,12f));line(12f,2f,12f,5f);line(12f,19f,12f,22f);line(2f,12f,5f,12f);line(19f,12f,22f,12f)}
         SceneGlyph.Rhine -> {path(4f,9f,12f,4f,20f,9f,12f,14f,4f,9f);path(4f,14f,12f,19f,20f,14f);line(12f,14f,12f,19f)}
         SceneGlyph.Map -> {drawRoundRect(ink,Offset(4f,4f),Size(16f,16f),CornerRadius(2f),style=Stroke(1.6f));line(11f,4f,11f,20f);line(4f,13f,11f,13f);line(11f,10f,20f,10f)}
         SceneGlyph.Star -> path(12f,3f,15f,9f,21f,10f,16.5f,14.5f,17.5f,21f,12f,18f,6.5f,21f,7.5f,14.5f,3f,10f,9f,9f,12f,3f)

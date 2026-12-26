@@ -21,6 +21,7 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.roundToInt
 
 /** Bounded IO/decode and staging storage; neither Compose nor GL decodes artwork. */
 internal class DailySpatialCovers(context: Context, private val source: (String) -> ByteArray?) : AutoCloseable {
@@ -137,7 +138,7 @@ internal class DailySpatialCovers(context: Context, private val source: (String)
                 staging = pixels.acquire() ?: return
                 val version = SpatialCoverSource.version(url)
                 val image = decode(url, SIZE) ?: return
-                val buffer = checkNotNull(staging)
+                val buffer = staging
                 try {
                     if (version != SpatialCoverSource.version(url)) return
                     if (sharedPreviews.get(version) == null) {
@@ -170,13 +171,13 @@ internal class DailySpatialCovers(context: Context, private val source: (String)
         // on GL, or resize textures while a pinch is being drawn.
         var previous = image
         try {
-            for (level in MIPMAPS.levels) {
-                if (previous.width != level.side) {
-                    val next = Bitmap.createScaledBitmap(previous, level.side, level.side, true)
+            for ((side, offset, _) in MIPMAPS.levels) {
+                if (previous.width != side) {
+                    val next = Bitmap.createScaledBitmap(previous, side, side, true)
                     if (previous !== image) previous.recycle()
                     previous = next
                 }
-                buffer.position(level.offset)
+                buffer.position(offset)
                 previous.copyPixelsToBuffer(buffer)
             }
         } finally {
@@ -238,8 +239,8 @@ internal class DailySpatialCovers(context: Context, private val source: (String)
     private fun decodeScaled(bytes: ByteArray, size: Int): Bitmap? {
         val image = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
             val side = minOf(info.size.width, info.size.height)
-            val width = maxOf(size, Math.round(info.size.width.toDouble() * size / side).toInt())
-            val height = maxOf(size, Math.round(info.size.height.toDouble() * size / side).toInt())
+            val width = maxOf(size, (info.size.width.toDouble() * size / side).roundToInt())
+            val height = maxOf(size, (info.size.height.toDouble() * size / side).roundToInt())
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
             decoder.setTargetSize(width, height)

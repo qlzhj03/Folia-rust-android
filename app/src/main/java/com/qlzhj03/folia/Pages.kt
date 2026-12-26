@@ -48,6 +48,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
 fun LoginDialog(bridge: FoliaBridge, onDismiss: () -> Unit) {
@@ -63,7 +64,7 @@ fun LoginDialog(bridge: FoliaBridge, onDismiss: () -> Unit) {
             if (value.phase == LoginPhase.CONFIRMED) {
                 withContext(Dispatchers.IO) { bridge.beginHome("playlist") }
             }
-            delay(500)
+            delay(500.milliseconds)
         }
     }
     AlertDialog(
@@ -138,7 +139,7 @@ fun SearchPage(bridge: FoliaBridge, onBack: () -> Unit, onPlay: (List<LibraryTra
             if (!snapshot.loading) {
                 break
             }
-            delay(200)
+            delay(200.milliseconds)
         }
     }
     Surface(modifier = Modifier.fillMaxSize()) {
@@ -175,7 +176,7 @@ fun CollectionPage(bridge: FoliaBridge, collectionKey: String, onBack: () -> Uni
             if (!value.loading) {
                 break
             }
-            delay(200)
+            delay(200.milliseconds)
         }
     }
     Surface(modifier = Modifier.fillMaxSize()) {

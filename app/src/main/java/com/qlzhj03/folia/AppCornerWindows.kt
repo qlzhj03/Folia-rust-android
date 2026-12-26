@@ -33,6 +33,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlin.math.*
+import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
 internal fun AppCornerWindows(bridge: FoliaBridge,playerInFront: Boolean,player: @Composable ()->Unit,modifier: Modifier = Modifier,content: @Composable ()->Unit) {
@@ -43,7 +44,7 @@ internal fun AppCornerWindows(bridge: FoliaBridge,playerInFront: Boolean,player:
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val session by produceState(SessionSnapshot(SessionPhase.RESOLVING,"","","",""),bridge,lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while(isActive){value=withContext(Dispatchers.IO){runCatching {bridge.sessionSnapshot()}.getOrDefault(value)};delay(600)}
+            while(isActive){value=withContext(Dispatchers.IO){runCatching {bridge.sessionSnapshot()}.getOrDefault(value)};delay(600.milliseconds)}
         }
     }
     val avatar by produceState<ImageBitmap?>(null,session.provider,session.userId,session.avatarUrl) {
@@ -54,7 +55,7 @@ internal fun AppCornerWindows(bridge: FoliaBridge,playerInFront: Boolean,player:
             while(isActive){when(val found=bridge.coverLookup(key)){
                 is CoverLookup.Ready->{value=decodeCover(found.bytes,128);break}
                 is CoverLookup.Missing->break
-                is CoverLookup.Pending->delay(80)
+                is CoverLookup.Pending->delay(80.milliseconds)
             }}
         }
     }

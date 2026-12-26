@@ -8,7 +8,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qlzhj03.folia.bridge.CollectionPage as CollectionSnapshot
@@ -18,7 +17,7 @@ import com.qlzhj03.folia.spatial.*
 /** The contents of a collection are another native spatial world, never a list page. */
 @Composable
 internal fun CollectionDetail(bridge: FoliaBridge, cache: CollectionCache, item: SpatialItem, style: Int, interactive: Boolean, active: Boolean, expanded: Boolean,
-    shell: Shell, bottomInset: Dp, fallbackCover: String, onFramePresented: ()->Unit,
+    shell: Shell, fallbackCover: String, onFramePresented: ()->Unit,
     onPlay: (List<LibraryTrack>,Int)->Unit, onToggle: ()->Unit, action: (() -> Unit)->Unit) {
     val key=item.key
     val dark=LocalFoliaDark.current
@@ -98,7 +97,7 @@ internal fun CollectionDetail(bridge: FoliaBridge, cache: CollectionCache, item:
             },
             onAlbumVisible={ albumVisible=it },
             items=visible,dark=dark,playingKey=playingKey,playing=playback.state==TransportState.PLAYING,
-            source=source,initialStyle=style,chrome=false,expansionComplete=expanded,interactive=interactive,sceneActive=active,bottomInset=bottomInset,
+            source=source,initialStyle=style,chrome=false,expansionComplete=expanded,interactive=interactive,sceneActive=active,
             focusRequest=focusRequest,
             onFramePresented={titleBackdrop.sourceFramePresented();onFramePresented()},
             onPlay={ cell -> indices.value[cell.key]?.let {onPlay(tracks.value,it)} },onToggle=onToggle,

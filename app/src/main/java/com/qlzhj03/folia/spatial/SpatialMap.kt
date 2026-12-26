@@ -74,7 +74,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlin.math.hypot
@@ -97,7 +96,6 @@ fun SpatialMap(
     isFavorite: (SpatialItem) -> Boolean, onFavorite: (SpatialItem) -> Unit,
     onDislike: (SpatialItem) -> Unit, modifier: Modifier = Modifier,
     onRename: ((SpatialItem) -> Unit)? = null,
-    bottomInset: Dp = 0.dp,
     onFramePresented: () -> Unit = {},
     initialStyle: Int = 2,
     chrome: Boolean = true,
@@ -305,9 +303,6 @@ fun SpatialMap(
                 SceneLabel("SYNTHESIZE INFORMATION",dark,muted=true)
                 SceneLabel("ANALYSIS  OS",dark)
             }
-            SceneIcon(SceneGlyph.Locate,"定位播放",dark,controller.rhineScene,
-                Modifier.align(Alignment.BottomEnd).zIndex(if (returning) 2f else 0f).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(end=16.dp,bottom=16.dp+bottomInset),enabled=controller.playingIndex>=0,
-                onClick={controller.command(14)})
         }
         controller.dust?.let { SpatialDustLayer(it,controller.contextPhase==3) }
         controller.retainedEntry?.let { entry ->

@@ -101,7 +101,7 @@ val rustCacheEnvironment: Map<String, String> = if (sccachePath == null) {
     )
 }
 // Everything Cargo reads that affects the bridge output; Gradle can then skip cargo when unchanged.
-val rustInputs = rootProject.files(
+val rustInputs: ConfigurableFileCollection = rootProject.files(
     rootProject.file("Cargo.toml"),
     rootProject.file("Cargo.lock"),
     rootProject.file("rust-toolchain.toml"),
@@ -132,9 +132,9 @@ val excludedAbis = (abiToRustTarget.keys - targetAbi) + setOf("armeabi", "armeab
 val releaseVersion: String = rootProject.file("folia-release").readText().trim().ifEmpty {
     error("folia-release must contain a version like 0.1.2 or 0.1.2-beta.5")
 }
-val configuredVersionName = providers.gradleProperty("folia.versionName").orNull
+val configuredVersionName: String = providers.gradleProperty("folia.versionName").orNull
     ?.trim()?.takeIf { it.isNotEmpty() } ?: releaseVersion
-val configuredVersionCode = providers.gradleProperty("folia.versionCode").orNull
+val configuredVersionCode: Int = providers.gradleProperty("folia.versionCode").orNull
     ?.trim()?.toIntOrNull() ?: run {
     val match = Regex("^([0-9]+)\\.([0-9]+)\\.([0-9]+)(?:-[A-Za-z0-9.-]*?([0-9]+))?$").matchEntire(releaseVersion)
         ?: error("folia-release must be a semver version like 0.1.2 or 0.1.2-beta.5, got: $releaseVersion")
@@ -280,7 +280,7 @@ androidComponents.onVariants { variant ->
         environment("BINDGEN_EXTRA_CLANG_ARGS_$rustTarget", bindgenClangArgs)
         libclangPath?.let { environment("LIBCLANG_PATH", it) }
         environment("CARGO_TARGET_DIR", rootProject.layout.projectDirectory.dir("target").asFile.absolutePath)
-        rustCacheEnvironment.forEach { (name, value) -> environment(name, value) }
+        rustCacheEnvironment.forEach { entry -> environment(entry.key, entry.value) }
         val command = mutableListOf(cargoExecutable, "ndk", "-t", targetAbi, "--platform", minimumSdk.toString(), "build", "--locked", "-p", "folia-bridge", "--lib")
         if (release) {
             command += "--release"
@@ -311,7 +311,7 @@ androidComponents.onVariants { variant ->
         workingDir(rootProject.projectDir)
         environment("PATH", rustPath)
         environment("CARGO_TARGET_DIR", rootProject.layout.projectDirectory.dir("target").asFile.absolutePath)
-        rustCacheEnvironment.forEach { (name, value) -> environment(name, value) }
+        rustCacheEnvironment.forEach { entry -> environment(entry.key, entry.value) }
         commandLine(
             cargoExecutable, "run", "--locked", "-p", "folia-bindgen", "--",
             "generate", "--library", rustSo.asFile.absolutePath, "--language", "kotlin", "--out-dir", bindings.get().asFile.absolutePath, "--no-format",

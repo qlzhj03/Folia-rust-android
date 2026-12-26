@@ -3,10 +3,10 @@
 use std::sync::{Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use md5::{Digest, Md5};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::super::util::md5_hex;
 use crate::OmniError;
 
 const API_ORIGIN: &str = "https://bd-api.kuwo.cn";
@@ -142,10 +142,6 @@ fn form_encode(value: &str) -> String {
             _ => format!("%{byte:02X}"),
         })
         .collect()
-}
-
-fn md5_hex(text: &str) -> String {
-    Md5::digest(text.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// `crypto.randomBytes(16).toString('hex')`, from the standard library's random hasher keys and the clock.

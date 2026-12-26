@@ -1,4 +1,4 @@
-// Settings -> Advanced -> About section: signed remote updater controls and project credits.
+// Settings -> Advanced -> About section: signed remote updater controls.
 package com.qlzhj03.folia
 
 import androidx.compose.foundation.background
@@ -32,8 +32,7 @@ import com.qlzhj03.folia.spatial.sceneInk
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import java.util.Locale
-
-private const val FOLIA_UPSTREAM_URL = "https://github.com/chthollyphile/folia-major"
+import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
 internal fun AboutSettingsSection(
@@ -55,12 +54,12 @@ internal fun AboutSettingsSection(
     LaunchedEffect(interactive, updater.channel) {
         while (isActive) {
             snapshot = updater.snapshot()
-            val delayMs = when (snapshot.phase) {
-                UpdatePhase.DOWNLOADING -> 120L
-                UpdatePhase.CHECKING -> 180L
-                else -> 600L
+            val pollInterval = when (snapshot.phase) {
+                UpdatePhase.DOWNLOADING -> 120.milliseconds
+                UpdatePhase.CHECKING -> 180.milliseconds
+                else -> 600.milliseconds
             }
-            delay(delayMs)
+            delay(pollInterval)
         }
     }
 
@@ -150,14 +149,6 @@ internal fun AboutSettingsSection(
                 snapshot = updater.snapshot()
                 onDismissChannelMenu()
             }
-            val channelHint = "内测版仅提供 arm64-v8a 安装包"
-            WindowText(
-                text = channelHint,
-                color = ink.copy(alpha = 0.56f),
-                size = 11,
-                lineHeight = 16,
-                modifier = Modifier.padding(bottom = 4.dp),
-            )
             AboutToggleRow(
                 title = "启动时自动检查更新",
                 detail = "每 24 小时在后台静默检查一次",
@@ -165,12 +156,6 @@ internal fun AboutSettingsSection(
                 dark = dark,
                 onCheckedChange = updater::setAutoCheck,
             )
-        }
-
-        WindowGroup("项目信息与开源致谢", dark) {
-            CreditRow("UI 设计", "Huber_HaYu", ink)
-            CreditRow("参考项目", "Folia (chthollyphile)", ink) { updater.openExternalUrl(context, FOLIA_UPSTREAM_URL) }
-            CreditRow("开源协议", "AGPL-3.0-only", ink)
         }
     }
 }
@@ -190,7 +175,7 @@ internal fun AdvancedSettingsSection(
     LaunchedEffect(interactive) {
         while (isActive) {
             logStats = updater.diagnosticLogStats()
-            delay(if (logStats.enabled) 500L else 1200L)
+            delay(if (logStats.enabled) 500.milliseconds else 1200.milliseconds)
         }
     }
 
@@ -412,22 +397,6 @@ private fun AboutToggleRow(
             WindowText(detail, ink.copy(alpha = 0.55f), 12, lineHeight = 18)
         }
         Switch(checked = checked, onCheckedChange = onCheckedChange, modifier = Modifier.semantics { contentDescription = title })
-    }
-}
-
-@Composable
-private fun CreditRow(label: String, value: String, ink: Color, valueColor: Color = ink.copy(alpha = 0.72f), onClick: (() -> Unit)? = null) {
-    Row(
-        Modifier.fillMaxWidth()
-            .heightIn(min = 42.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-            .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        WindowText(label, ink.copy(alpha = 0.58f), 13, FontWeight.Medium, lineHeight = 18, modifier = Modifier.width(64.dp))
-        WindowText(value, valueColor, 13, FontWeight.Normal, lineHeight = 18, modifier = Modifier.weight(1f))
     }
 }
 

@@ -4,7 +4,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use aes::Aes128;
-use aes::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
+use aes::cipher::{BlockCipherDecrypt, KeyInit};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use md5::{Digest, Md5};
@@ -12,6 +12,7 @@ use num_bigint::BigUint;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::super::util::{cbc_encrypt, hex, md5_hex, random_bytes};
 use crate::OmniError;
 
 const GATEWAY: &str = "https://gateway.kugou.com";
@@ -362,10 +363,6 @@ pub fn sign_params_key(data: &str) -> String {
     md5_hex(&format!("{APPID}{ANDROID_SALT}{CLIENTVER}{data}"))
 }
 
-pub fn md5_hex(text: &str) -> String {
-    hex(&Md5::digest(text.as_bytes()), false)
-}
-
 /// `playlistAesEncrypt`: a six-character key, AES-128-CBC keyed and seeded by halves of its MD5, base64.
 pub fn playlist_aes_encrypt(text: &str) -> (String, String) {
     let key = random_string(6).to_lowercase();
@@ -381,23 +378,6 @@ pub fn playlist_aes_decrypt(key: &str, sealed: &str) -> Result<Value, OmniError>
     let plain = cbc_decrypt(&digest.as_bytes()[..16], &digest.as_bytes()[16..32], &bytes)
         .ok_or_else(|| OmniError::Response("kugou answer does not decrypt".to_owned()))?;
     serde_json::from_slice(&plain).map_err(|err| OmniError::Response(err.to_string()))
-}
-
-fn cbc_encrypt(key: &[u8], iv: &[u8], plain: &[u8]) -> Vec<u8> {
-    let Ok(cipher) = Aes128::new_from_slice(key) else { return Vec::new() };
-    let mut message = plain.to_vec();
-    let pad = 16 - message.len() % 16;
-    message.extend(std::iter::repeat_n(pad as u8, pad));
-    let mut previous = [0u8; 16];
-    previous.copy_from_slice(iv);
-    for block in message.as_chunks_mut::<16>().0 {
-        for (byte, prior) in block.iter_mut().zip(previous) {
-            *byte ^= prior;
-        }
-        cipher.encrypt_block(block.into());
-        previous = *block;
-    }
-    message
 }
 
 fn cbc_decrypt(key: &[u8], iv: &[u8], sealed: &[u8]) -> Option<Vec<u8>> {
@@ -466,22 +446,6 @@ pub fn random_string(len: usize) -> String {
     random_bytes(len).into_iter().map(|byte| char::from(POOL[usize::from(byte) % POOL.len()])).collect()
 }
 
-/// Random bytes from the standard library's per-process random hasher keys and the clock.
-fn random_bytes(len: usize) -> Vec<u8> {
-    use std::hash::{BuildHasher, Hasher};
-    let mut bytes = Vec::with_capacity(len + 8);
-    let mut round = 0u64;
-    while bytes.len() < len {
-        let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-        hasher.write_u64(round);
-        hasher.write_u128(now().as_nanos());
-        bytes.extend_from_slice(&hasher.finish().to_be_bytes());
-        round += 1;
-    }
-    bytes.truncate(len);
-    bytes
-}
-
 /// `url` with `params` as its query string.
 pub fn with_query<K: AsRef<str>, V: AsRef<str>>(url: &str, params: &[(K, V)]) -> Result<reqwest::Url, OmniError> {
     let pairs = params.iter().map(|(key, value)| (key.as_ref(), value.as_ref()));
@@ -490,13 +454,4 @@ pub fn with_query<K: AsRef<str>, V: AsRef<str>>(url: &str, params: &[(K, V)]) ->
 
 pub fn now() -> std::time::Duration {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default()
-}
-
-pub fn hex(bytes: &[u8], upper: bool) -> String {
-    let digits: &[u8; 16] = if upper { b"0123456789ABCDEF" } else { b"0123456789abcdef" };
-    bytes
-        .iter()
-        .flat_map(|byte| [digits[usize::from(byte >> 4)], digits[usize::from(byte & 15)]])
-        .map(char::from)
-        .collect()
 }

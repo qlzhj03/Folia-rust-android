@@ -19,6 +19,7 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.util.ArrayList
 import java.util.HashMap
+import kotlin.math.*
 
 
 internal class DailySpatialRenderer(context:Context?, private val displayDensity:Float, private val covers:DailySpatialCovers?, private val listener:Listener?, private val initialArtworkLimit: Int = 96) {
@@ -45,7 +46,7 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
     private var pendingHeight:Float = 0.toFloat()
     private var pendingResetClock:Boolean = false
     private val completedFrame:FloatArray = FloatArray(frame.size)
-    private val renderTask:Runnable? = Runnable({ this.renderLatest() })
+    private val renderTask: Runnable = Runnable { renderLatest() }
     private var artworkPlan:ArtworkPlan? = null
     private var bindingsArrival = -1f
     private var priorityAsset:CoverAsset? = null
@@ -213,14 +214,14 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
             }
         }
         fun add(asset:CoverAsset?) {
-            if (assets.size < HIGH && !asset!!.url.isEmpty() && wanted.add(asset)) assets.add(asset)
+            if (assets.size < HIGH && asset!!.url.isNotEmpty() && wanted.add(asset)) assets.add(asset)
         }
     }
     private fun wantHigh(asset:CoverAsset?) {
-        if (asset != null && !asset.url.isEmpty() && visibleHigh.size < HIGH) visibleHigh.add(asset)
+        if (asset != null && asset.url.isNotEmpty() && visibleHigh.size < HIGH) visibleHigh.add(asset)
     }
     private fun wantHighTrack(index:Int) {
-        if (index >= 0 && index < trackAssets.size) wantHigh(trackAssets.get(index))
+        if (index >= 0 && index < trackAssets.size) wantHigh(trackAssets[index])
     }
     private class CoverAsset( val url:String) {
         var preview:Int = -1
@@ -229,11 +230,11 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
     }
 
     init{
-        this.context = context!!.getApplicationContext()
+        this.context = context!!.applicationContext
         this.density = displayDensity
-        this.tablet = context.getResources().getConfiguration().smallestScreenWidthDp >= 600
+        this.tablet = context.resources.configuration.smallestScreenWidthDp >= 600
         thread.start()
-        worker = Handler(thread.getLooper())
+        worker = Handler(thread.looper)
     }
     fun setHdrHeadroom(headroom:Float) {
         val value = DisplayCapabilities.headroom(headroom)
@@ -273,8 +274,8 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
             assetsByUrl.clear()
             trackAssets.clear()
             // Reuse owners of resident textures; do not retain unrelated old catalogues.
-            for (asset in previewKeys) if (asset != null) assetsByUrl.put(asset.url, asset)
-            for (asset in keys) if (asset != null) assetsByUrl.put(asset.url, asset)
+            for (asset in previewKeys) if (asset != null) assetsByUrl[asset.url] = asset
+            for (asset in keys) if (asset != null) assetsByUrl[asset.url] = asset
         }
         for (track in values!!) trackAssets.add(assetsByUrl.computeIfAbsent(track.coverUrl, { CoverAsset(it) }))
     }
@@ -336,7 +337,7 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
     }
     fun prioritizeArtwork(index:Int) {
         worker!!.post({ if (closed || index < 0 || index >= trackAssets.size) return@post
-            priorityAsset = trackAssets.get(index)
+            priorityAsset = trackAssets[index]
             if (priorityAsset!!.high == 0 || !loaded[priorityAsset!!.high]) covers!!.request(priorityAsset!!.url, true)
             requestLast() })
     }
@@ -359,16 +360,16 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
                 destinationAssets.clear()
                 covers!!.highPreparation(true)
                 val focus = if (focusIndex >= 0 && focusIndex < tracks.size) focusIndex else 0
-                plan.add(trackAssets.get(focus))
+                plan.add(trackAssets[focus])
                 if (!holdScene)
                 {
-                    priorityAsset = trackAssets.get(focus)
+                    priorityAsset = trackAssets[focus]
                     // Keep the returning card resident while destination textures are prepared.
                     val ownerSlot = frame[ACTION + 23].toInt()
                     if (frame[ACTION + 27] > .5f && ownerSlot >= 0 && ownerSlot < frame[16].toInt())
                     {
                         val ownerTrack = frame[32 + ownerSlot * 16].toInt()
-                        if (ownerTrack >= 0 && ownerTrack < trackAssets.size) plan.add(trackAssets.get(ownerTrack))
+                        if (ownerTrack >= 0 && ownerTrack < trackAssets.size) plan.add(trackAssets[ownerTrack])
                     }
                 }
                 val preview = SpatialNative.dailySpatialCreate()
@@ -389,16 +390,16 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
                 }
                 // Predict the destination again now that the camera can follow. The Rust
                 // guard includes the small composition offset of the loose follow band.
-                val count = Math.min(CAPACITY, artworkFrame[16].toInt())
+                val count = min(CAPACITY, artworkFrame[16].toInt())
                 if (artworkFrame[DailySpatialProtocol.RHINE] > .5f)
                 {
-                    val ahead = Math.min(192, artworkFrame[22].toInt())
+                    val ahead = min(192, artworkFrame[22].toInt())
                     val start = 32 + CAPACITY * 16
                     var n = 0
                     while (n < ahead && plan.assets.size < warmLimit)
                     {
                         val index = artworkFrame[start + n].toInt()
-                        if (index >= 0 && index < trackAssets.size) plan.add(trackAssets.get(index))
+                        if (index >= 0 && index < trackAssets.size) plan.add(trackAssets[index])
                         n++
                     }
                 }
@@ -419,13 +420,13 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
                             n++
                             continue
                         }
-                        plan.add(trackAssets.get(index))
+                        plan.add(trackAssets[index])
                         n++
                     } })
                 var n = 0
                 while (n < count && plan.assets.size < warmLimit) {
                     val index = artworkFrame[32 + n * 16].toInt()
-                    if (index >= 0 && index < trackAssets.size) plan.add(trackAssets.get(index))
+                    if (index >= 0 && index < trackAssets.size) plan.add(trackAssets[index])
                     n++
                 }
                 destinationAssets.addAll(plan.wanted)
@@ -564,8 +565,8 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
     }
     private fun configureRenderSize(rhine:Boolean) {
         val scale = if (tablet && rhine) .9f else 1f
-        val w = Math.max(1, Math.round(viewWidth * scale))
-        val h = Math.max(1, Math.round(viewHeight * scale))
+        val w = max(1, (viewWidth * scale).roundToInt())
+        val h = max(1, (viewHeight * scale).roundToInt())
         val d = displayDensity * scale
         if (width == w && height == h && density == d) return
         width = w
@@ -610,7 +611,7 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
             hasFrame = true
             if (!queued) {
                 queued = true
-                worker!!.post((renderTask)!!)
+                worker!!.post(renderTask)
             }
         }
     }
@@ -640,10 +641,10 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
         } // Wait for the Rust pose latch, not every animation.
         job.issued = true
         job.snapshot = frame.clone()
-        job.crop = Rect(Math.max(0, Math.floor((frame[at + 6] * density).toDouble()).toInt()), Math.max(0, Math.floor((frame[at + 7] * density).toDouble()).toInt()),
-        Math.min(width, Math.ceil((frame[at + 8] * density).toDouble()).toInt()), Math.min(height, Math.ceil((frame[at + 9] * density).toDouble()).toInt()))
-        job.displayCrop = Rect(Math.max(0, Math.floor((frame[at + 6] * displayDensity).toDouble()).toInt()), Math.max(0, Math.floor((frame[at + 7] * displayDensity).toDouble()).toInt()),
-        Math.min(viewWidth, Math.ceil((frame[at + 8] * displayDensity).toDouble()).toInt()), Math.min(viewHeight, Math.ceil((frame[at + 9] * displayDensity).toDouble()).toInt()))
+        job.crop = Rect(max(0, floor((frame[at + 6] * density).toDouble()).toInt()), max(0, floor((frame[at + 7] * density).toDouble()).toInt()),
+        min(width, ceil((frame[at + 8] * density).toDouble()).toInt()), min(height, ceil((frame[at + 9] * density).toDouble()).toInt()))
+        job.displayCrop = Rect(max(0, floor((frame[at + 6] * displayDensity).toDouble()).toInt()), max(0, floor((frame[at + 7] * displayDensity).toDouble()).toInt()),
+        min(viewWidth, ceil((frame[at + 8] * displayDensity).toDouble()).toInt()), min(viewHeight, ceil((frame[at + 9] * displayDensity).toDouble()).toInt()))
         try
         {
             val w = job.crop!!.width()
@@ -653,7 +654,7 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
             if (sceneFbo == 0) throw IllegalStateException("scene target missing")
             val prior = GLES30.glGetError()
             if (prior != GLES30.GL_NO_ERROR) android.util.Log.w("DailyDust", "prior GL error 0x" + Integer.toHexString(prior))
-            job.color = renderTexture(w, h, false, false)
+            job.color = DailySpatialShaders.texture(w, h, depth = false, floating = false)
             job.fbo = framebuffer(job.color, 0)
             // Recompose the retained scene into a crop-sized target. This is the same final
             // depth/blur composition, without asking a second Surface producer for a buffer.
@@ -705,7 +706,7 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
             val argb = IntArray(w * h)
             GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, job.pbo)
             val mapped = GLES30.glMapBufferRange(GLES30.GL_PIXEL_PACK_BUFFER, 0, argb.size * 4, GLES30.GL_MAP_READ_BIT)
-            if (!(mapped is ByteBuffer)) throw IllegalStateException("pixel buffer mapping failed")
+            if (mapped !is ByteBuffer) throw IllegalStateException("pixel buffer mapping failed")
             val converted:Boolean
             try
             {
@@ -758,7 +759,7 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
             GLES30.glDeleteTextures(1, intArrayOf(job.color), 0)
             job.color = 0
         }
-        if (failure != null && !failure.equals("cancelled") && !failure.equals("superseded")) android.util.Log.e("DailyDust", failure + " cell=" + job.cell, cause)
+        if (failure != null && failure != "cancelled" && failure != "superseded") android.util.Log.e("DailyDust", failure + " cell=" + job.cell, cause)
         main.post({ job.listener!!.onCaptured(bitmap, job.crop, job.snapshot, failure) })
     }
     private fun requestLast() {
@@ -797,7 +798,7 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
         try
         {
             val now = System.nanoTime()
-            val dt = if (reset || lastMotionStep == 0L) 0f else Math.max(0f, (now - lastMotionStep) / 1_000_000_000f)
+            val dt = if (reset || lastMotionStep == 0L) 0f else max(0f, (now - lastMotionStep) / 1_000_000_000f)
             android.os.Trace.beginSection("Daily.RustScene")
             try
             {
@@ -930,20 +931,10 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
         main.post({ if (!closed && textureOwner === owner) listener!!.onHdrReady(hdr) })
         android.util.Log.i("DailyHDR", if (hdrSurface) "FP16 scRGB output negotiated" else "SDR output fallback")
         EGL14.eglSwapInterval(display, 0) // No app-imposed swap cadence; the driver may apply its own constraints.
-        val v = shader(GLES30.GL_VERTEX_SHADER, "shaders/daily_wall.vert")
-        val f = shader(GLES30.GL_FRAGMENT_SHADER, "shaders/daily_wall.frag")
-        program = GLES30.glCreateProgram()
-        GLES30.glAttachShader(program, v)
-        GLES30.glAttachShader(program, f)
-        GLES30.glLinkProgram(program)
-        GLES30.glDeleteShader(v)
-        GLES30.glDeleteShader(f)
-        val ok = IntArray(1)
-        GLES30.glGetProgramiv(program, GLES30.GL_LINK_STATUS, ok, 0)
-        if (ok[0] == 0) throw IllegalStateException(GLES30.glGetProgramInfoLog(program))
+        program = DailySpatialShaders.linkProgram(context, "shaders/daily_wall.vert", "shaders/daily_wall.frag")
         AlbumLyricsChip.upload(requireNotNull(context))
         AlbumLyricsChip.configure(program)
-        for (name in arrayOf<String>("u_screen", "u_center", "u_radius", "u_pan", "u_zoom", "u_mode", "u_header", "u_scroll", "u_dark", "u_accent", "u_covers", "u_previews", "u_layer", "u_lift_rect", "u_lift_mix", "u_lift_radius", "u_linear_output")) locations.put(name, GLES30.glGetUniformLocation(program, name))
+        for (name in arrayOf<String>("u_screen", "u_center", "u_radius", "u_pan", "u_zoom", "u_mode", "u_header", "u_scroll", "u_dark", "u_accent", "u_covers", "u_previews", "u_layer", "u_lift_rect", "u_lift_mix", "u_lift_radius", "u_linear_output")) locations[name] = GLES30.glGetUniformLocation(program, name)
         locations["u_cover_blend[0]"] = GLES30.glGetUniformLocation(program, "u_cover_blend[0]")
         val ids = IntArray(1)
         GLES30.glGenBuffers(1, ids, 0)
@@ -975,10 +966,10 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
         resetAssets()
-        blurProgram = linkProgram("shaders/daily_fullscreen.vert", "shaders/daily_depth_blur.frag")
-        composeProgram = linkProgram("shaders/daily_fullscreen.vert", "shaders/daily_depth_compose.frag")
-        downsampleProgram = linkProgram("shaders/daily_fullscreen.vert", "shaders/daily_context_downsample.frag")
-        contextBlurProgram = linkProgram("shaders/daily_fullscreen.vert", "shaders/daily_context_gaussian.frag")
+        blurProgram = DailySpatialShaders.linkProgram(context, "shaders/daily_fullscreen.vert", "shaders/daily_depth_blur.frag")
+        composeProgram = DailySpatialShaders.linkProgram(context, "shaders/daily_fullscreen.vert", "shaders/daily_depth_compose.frag")
+        downsampleProgram = DailySpatialShaders.linkProgram(context, "shaders/daily_fullscreen.vert", "shaders/daily_context_downsample.frag")
+        contextBlurProgram = DailySpatialShaders.linkProgram(context, "shaders/daily_fullscreen.vert", "shaders/daily_context_gaussian.frag")
         downsampleImage = GLES30.glGetUniformLocation(downsampleProgram, "u_image")
         downsampleTexel = GLES30.glGetUniformLocation(downsampleProgram, "u_texel")
         contextImage = GLES30.glGetUniformLocation(contextBlurProgram, "u_image")
@@ -1007,21 +998,6 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
         texturesReady = false
         generation++
     }
-    @Throws(Exception::class)
-    private fun shader(kind:Int, asset:String?):Int {
-        val source = DailySpatialShaders.load(context, asset, "")
-        val shader = GLES30.glCreateShader(kind)
-        GLES30.glShaderSource(shader, source)
-        GLES30.glCompileShader(shader)
-        val status = IntArray(1)
-        GLES30.glGetShaderiv(shader, GLES30.GL_COMPILE_STATUS, status, 0)
-        if (status[0] == 0) {
-            val message = GLES30.glGetShaderInfoLog(shader)
-            GLES30.glDeleteShader(shader)
-            throw IllegalStateException(message)
-        }
-        return shader
-    }
     private fun draw(token:Int):Boolean {
         if (advanceCoverBlend(System.nanoTime())) {
             drawnRevision = -1f
@@ -1042,10 +1018,10 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
             drawnRevision = -1f
             backgroundRevision = -1f
         }
-        val count = Math.min(CAPACITY, frame[16].toInt())
+        val count = min(CAPACITY, frame[16].toInt())
         // Manual exploration supersedes a live playback landing plan (its ready callback
         // already ran). It must not own every HD layer or suppress browse uploads for 8s.
-        if (route == 1 && frame[DailySpatialProtocol.RHINE + 12] > .5f && !destinationAssets.isEmpty())
+        if (route == 1 && frame[DailySpatialProtocol.RHINE + 12] > .5f && destinationAssets.isNotEmpty())
         {
             if (artworkPlan != null && !artworkPlan!!.holdScene) {
                 artworkPlan = null
@@ -1058,8 +1034,8 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
         // Cover IO continues in its workers. Static-scene bindings were already requested;
         // defer only redundant polling/upload attempts during this short lift transition.
         val ownerSlot = frame[ACTION + 23].toInt()
-        val ownerTrack = if (ownerSlot >= 0 && ownerSlot < count) frame[32 + ownerSlot * 16].toInt() else -1
-        val ownerAsset = if (ownerTrack >= 0 && ownerTrack < trackAssets.size) trackAssets.get(ownerTrack) else null
+        val ownerTrack = if (ownerSlot in 0 until count) frame[32 + ownerSlot * 16].toInt() else -1
+        val ownerAsset = if (ownerTrack in trackAssets.indices) trackAssets[ownerTrack] else null
         val retainedLift = (owner >= 0 && ownerAsset != null && ownerAsset.high > 0 && loaded[ownerAsset.high] && frame[25] > .5f && backgroundRevision == frame[ACTION + DailySpatialProtocol.WORLD_REVISION]
         && backgroundOwner == owner && backgroundCatalogue == dataGeneration.toLong() && !paletteDirty && packedCount == count)
         if (retainedLift)
@@ -1091,7 +1067,7 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
         ++drawEpoch
         // Keep the prepared landing area resident while the camera traverses intermediate cells.
         if (artworkPlan != null) for (asset in destinationAssets) if (asset.high > 0) pinned[asset.high] = drawEpoch
-        val ahead = Math.min(192, frame[22].toInt())
+        val ahead = min(192, frame[22].toInt())
         val aheadStart = 32 + CAPACITY * 16
         if (route == 1)
         {
@@ -1145,7 +1121,7 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
             if(arrival && n<count && frame[32+n*16+9]<=.001f) continue
             val index = frame[if (n < count) 32 + n * 16 else aheadStart + n - count].toInt()
             if (index < 0 || index >= trackAssets.size) continue
-            val asset = trackAssets.get(index)
+            val asset = trackAssets[index]
             if (asset.preview >= 0) previewPinned[asset.preview] = drawEpoch
             if (route == 0 && asset.high > 0 && (n < count || n - count < 32)) pinned[asset.high] = drawEpoch
         }
@@ -1169,11 +1145,11 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
             if (index < 0 || index >= tracks.size) {
                 continue
             }
-            val asset = trackAssets.get(index)
+            val asset = trackAssets[index]
             val url = asset.url
             var slot = asset.high
             var small = asset.preview
-            if (!url.isEmpty() && asset.resolvedEpoch != drawEpoch)
+            if (url.isNotEmpty() && asset.resolvedEpoch != drawEpoch)
             {
                 asset.resolvedEpoch = drawEpoch
                 small = previewSlot(asset)
@@ -1245,7 +1221,7 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
                                     uploads++
                                 } else pendingUpload = true
                             }
-                            else if (!expanding) covers.request(url, true)
+                            else covers.request(url, true)
                         }
                     }
                 }
@@ -1314,7 +1290,7 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
                 pixels!!.position(0)
                 GLES30.glBufferSubData(GLES30.GL_PIXEL_UNPACK_BUFFER, 0, DailySpatialCovers.MIPMAPS.bytes, pixels)
                 GLES30.glBindTexture(GLES30.GL_TEXTURE_2D_ARRAY, coverTexture)
-                for ((index, level) in DailySpatialCovers.MIPMAPS.levels.withIndex()) {
+                DailySpatialCovers.MIPMAPS.levels.forEachIndexed { index, level ->
                     GLES30.glTexSubImage3D(GLES30.GL_TEXTURE_2D_ARRAY, index, 0, 0, layer, level.side, level.side, 1, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, level.offset)
                 }
                 // Publish only after every level has been submitted; one fence protects
@@ -1538,7 +1514,7 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
             // Initialize the otherwise unused layer zero so the high-res sampler is exercised.
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D_ARRAY, coverTexture)
             val blank = ByteBuffer.allocateDirect(SIZE * SIZE * 4)
-            for ((index, level) in DailySpatialCovers.MIPMAPS.levels.withIndex()) {
+            DailySpatialCovers.MIPMAPS.levels.forEachIndexed { index, level ->
                 blank.position(0)
                 GLES30.glTexSubImage3D(GLES30.GL_TEXTURE_2D_ARRAY, index, 0, 0, 0, level.side, level.side, 1, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, blank)
             }
@@ -1559,11 +1535,11 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
                 renderScene(1, true)
             }
             // Establish the portrait visible set before targeting its long-press owner.
-            SpatialNative.dailySpatialStep(warmState, (0).toFloat(), Math.min(width, height) / density, Math.max(width, height) / density, (sceneBytes)!!)
+            SpatialNative.dailySpatialStep(warmState, (0).toFloat(), min(width, height) / density, max(width, height) / density, (sceneBytes)!!)
             sceneFloats!!.position(0)
             sceneFloats.get(frame)
             SpatialNative.dailySpatialCommand(warmState, 15, frame[39].toInt(), (0).toFloat(), (0).toFloat())
-            SpatialNative.dailySpatialStep(warmState, .25f, Math.min(width, height) / density, Math.max(width, height) / density, (sceneBytes))
+            SpatialNative.dailySpatialStep(warmState, .25f, min(width, height) / density, max(width, height) / density, (sceneBytes))
             sceneFloats.position(0)
             sceneFloats.get(frame)
             frame[16] = 1f
@@ -1658,32 +1634,6 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
             GLES30.glVertexAttribDivisor(loc, 1)
         }
     }
-    @Throws(Exception::class)
-    private fun linkProgram(vertex:String?, fragment:String?):Int {
-        val v = shader(GLES30.GL_VERTEX_SHADER, vertex)
-        val f = shader(GLES30.GL_FRAGMENT_SHADER, fragment)
-        val p = GLES30.glCreateProgram()
-        GLES30.glAttachShader(p, v)
-        GLES30.glAttachShader(p, f)
-        GLES30.glLinkProgram(p)
-        GLES30.glDeleteShader(v)
-        GLES30.glDeleteShader(f)
-        val status = IntArray(1)
-        GLES30.glGetProgramiv(p, GLES30.GL_LINK_STATUS, status, 0)
-        if (status[0] == 0) throw IllegalStateException(GLES30.glGetProgramInfoLog(p))
-        return p
-    }
-    private fun renderTexture(w:Int, h:Int, depth:Boolean, floating:Boolean = sceneHdr):Int {
-        val id = IntArray(1)
-        GLES30.glGenTextures(1, id, 0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id[0])
-        GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, 1, if (depth) GLES30.GL_DEPTH_COMPONENT24 else (if (floating) GLES30.GL_RGBA16F else GLES30.GL_RGBA8), w, h)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, if (depth) GLES30.GL_NEAREST else GLES30.GL_LINEAR)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, if (depth) GLES30.GL_NEAREST else GLES30.GL_LINEAR)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
-        return id[0]
-    }
     private fun framebuffer(color:Int, depth:Int):Int {
         val id = IntArray(1)
         GLES30.glGenFramebuffers(1, id, 0)
@@ -1697,8 +1647,8 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
         // Allocate once during preparation: a shrinking background must sample real offscreen
         // geometry, not repeat the outermost texels via CLAMP_TO_EDGE.
         val rhine = frame[DailySpatialProtocol.RHINE] > .5f
-        val px = if (rhine) Math.ceil(width * .035).toInt() else 0
-        val py = if (rhine) Math.ceil(height * .035).toInt() else 0
+        val px = if (rhine) ceil(width * .035).toInt() else 0
+        val py = if (rhine) ceil(height * .035).toInt() else 0
         val tw = width + 2 * px
         val th = height + 2 * py
         val floating = hdrSurface && rhine && hdrHeadroom > 1f
@@ -1712,17 +1662,17 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
         val bands = SpatialNative.dailyBlurRegions(sceneHeight, density, frame[26] + scenePadY / density, frame[27] + scenePadY / density, frame[29])
         blurTopRows = (bands.ushr(32)).toInt()
         blurBottomRows = bands.toInt()
-        sceneColor = renderTexture(sceneWidth, sceneHeight, false)
-        sceneDepth = renderTexture(sceneWidth, sceneHeight, true)
+        sceneColor = DailySpatialShaders.texture(sceneWidth, sceneHeight, false, sceneHdr)
+        sceneDepth = DailySpatialShaders.texture(sceneWidth, sceneHeight, true, sceneHdr)
         sceneFbo = framebuffer(sceneColor, sceneDepth)
-        val w = Math.max(1, (sceneWidth + 3) / 4)
-        val h = Math.max(1, (sceneHeight + 3) / 4)
+        val w = max(1, (sceneWidth + 3) / 4)
+        val h = max(1, (sceneHeight + 3) / 4)
         for (i in 0..7)
         {
             val divisor = if (i < 4) 4 else if (i == 4) 2 else if (i == 5) 4 else 8
-            blurWidths[i] = Math.max(1, (sceneWidth + divisor - 1) / divisor)
-            blurHeights[i] = Math.max(1, (sceneHeight + divisor - 1) / divisor)
-            blurTextures[i] = renderTexture(blurWidths[i], blurHeights[i], false)
+            blurWidths[i] = max(1, (sceneWidth + divisor - 1) / divisor)
+            blurHeights[i] = max(1, (sceneHeight + divisor - 1) / divisor)
+            blurTextures[i] = DailySpatialShaders.texture(blurWidths[i], blurHeights[i], false, sceneHdr)
             blurFbos[i] = framebuffer(blurTextures[i], 0)
         }
         if (!SpatialNative.dailyContextBlurKernel(frame[ACTION + 20], density, (contextKernelBytes)!!)) throw IllegalStateException("Invalid context blur kernel")
@@ -1737,8 +1687,8 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, input)
         GLES30.glUniform2f(blurStepLocation, xStep, yStep)
-        val w = Math.max(1, (sceneWidth + 3) / 4)
-        val h = Math.max(1, (sceneHeight + 3) / 4)
+        val w = max(1, (sceneWidth + 3) / 4)
+        val h = max(1, (sceneHeight + 3) / 4)
         // Rust expands both bands by the complete two-level filter footprint. The omitted
         // middle pixels are never sampled by the final composition, so blur quality is unchanged.
         if (blurTopRows > 0) {
@@ -1762,7 +1712,7 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
         GLES30.glBindVertexArray(fullVao)
         GLES30.glUseProgram(blurProgram)
         GLES30.glUniform1i(blurImageLocation, 0)
-        GLES30.glViewport(0, 0, Math.max(1, (sceneWidth + 3) / 4), Math.max(1, (sceneHeight + 3) / 4))
+        GLES30.glViewport(0, 0, max(1, (sceneWidth + 3) / 4), max(1, (sceneHeight + 3) / 4))
         val radius = frame[29] * density / 3.230769f
         GLES30.glEnable(GLES30.GL_SCISSOR_TEST)
         blurPass(sceneColor, 0, radius * .28f / sceneWidth, 0f)
@@ -1928,13 +1878,13 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
         private const val COVER_FADE_NANOS = 220_000_000L
         private const val TEXTURE_MAX_ANISOTROPY_EXT = 0x84FE
         private const val MAX_TEXTURE_MAX_ANISOTROPY_EXT = 0x84FF
-        private val CAPACITY:Int = DailySpatialProtocol.SLOTS
-        private val HIGH:Int = 96
-        private val SIZE:Int = DailySpatialCovers.SIZE
-        private val INSTANCE_FLOATS:Int = 16
-        private val PREVIEWS:Int = DailySpatialCovers.PREVIEWS
-        private val TILE:Int = DailySpatialCovers.TILE
-        private val ACTION:Int = DailySpatialProtocol.ACTION
+        private const val CAPACITY:Int = DailySpatialProtocol.SLOTS
+        private const val HIGH:Int = 96
+        private const val SIZE:Int = DailySpatialCovers.SIZE
+        private const val INSTANCE_FLOATS:Int = 16
+        private const val PREVIEWS:Int = DailySpatialCovers.PREVIEWS
+        private const val TILE:Int = DailySpatialCovers.TILE
+        private const val ACTION:Int = DailySpatialProtocol.ACTION
         private fun direct(n:Int):FloatBuffer? {
             return ByteBuffer.allocateDirect(n * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
         }
