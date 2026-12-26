@@ -8,14 +8,14 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-val ndkRevision = libs.versions.ndk.get()
-val javaVersion = libs.versions.jdk.get().toInt()
-val minimumSdk = libs.versions.minSdk.get().toInt()
-val localProperties = Properties().apply {
+val ndkRevision: String = libs.versions.ndk.get()
+val javaVersion: Int = libs.versions.jdk.get().toInt()
+val minimumSdk: Int = libs.versions.minSdk.get().toInt()
+val localProperties: Properties = Properties().apply {
     val source = rootProject.file("local.properties")
     if (source.isFile) source.inputStream().use { load(it) }
 }
-val sdkPath = localProperties.getProperty("sdk.dir") ?: providers.environmentVariable("ANDROID_HOME").orNull
+val sdkPath: String = localProperties.getProperty("sdk.dir") ?: providers.environmentVariable("ANDROID_HOME").orNull
     ?: providers.environmentVariable("ANDROID_SDK_ROOT").orNull
     ?: error("Set sdk.dir in local.properties or ANDROID_HOME for this build")
 
@@ -40,7 +40,7 @@ abstract class RustlsVersion : ValueSource<String, RustlsVersion.Params> {
     }
 }
 
-val rustlsPlatformVerifierVersion = providers.of(RustlsVersion::class.java) {
+val rustlsPlatformVerifierVersion: Provider<String> = providers.of(RustlsVersion::class.java) {
     parameters.lockFile.set(rootProject.layout.projectDirectory.file("Cargo.lock"))
 }
 
@@ -53,7 +53,7 @@ configurations.configureEach {
     }
 }
 
-val hostOs = System.getProperty("os.name").lowercase(Locale.ROOT)
+val hostOs: String = System.getProperty("os.name").lowercase(Locale.ROOT)
 val ndkHost = when {
     hostOs.startsWith("windows") -> "windows-x86_64"
     hostOs.startsWith("mac") -> "darwin-x86_64"
@@ -61,45 +61,45 @@ val ndkHost = when {
     else -> error("Unsupported NDK host: $hostOs")
 }
 val stripName = if (hostOs.startsWith("windows")) "llvm-strip.exe" else "llvm-strip"
-val ndkDirectory = File(sdkPath, "ndk/$ndkRevision")
-val ndkToolchain = File(ndkDirectory, "toolchains/llvm/prebuilt/$ndkHost")
-val llvmStrip = File(ndkToolchain, "bin/$stripName")
+val ndkDirectory: File = File(sdkPath, "ndk/$ndkRevision")
+val ndkToolchain: File = File(ndkDirectory, "toolchains/llvm/prebuilt/$ndkHost")
+val llvmStrip: File = File(ndkToolchain, "bin/$stripName")
 // GUI-launched IDEs may not inherit the shell's Rust tool paths.
-val configuredPath = localProperties.getProperty("rust.path")
+val configuredPath: String = localProperties.getProperty("rust.path")
     ?: providers.environmentVariable("PATH").getOrElse("")
-val cargoHome = providers.environmentVariable("CARGO_HOME").orNull
+val cargoHome: String = providers.environmentVariable("CARGO_HOME").orNull
     ?: File(System.getProperty("user.home"), ".cargo").absolutePath
-val cargoBin = File(cargoHome, "bin")
-val cargoName = if (hostOs.startsWith("windows")) "cargo.exe" else "cargo"
+val cargoBin: File = File(cargoHome, "bin")
+val cargoName: String = if (hostOs.startsWith("windows")) "cargo.exe" else "cargo"
 val cargoCandidates = configuredPath.split(File.pathSeparator).filter(String::isNotBlank)
     .map { File(it, cargoName) } + File(cargoBin, cargoName)
-val cargoExecutable = localProperties.getProperty("rust.cargo")
+val cargoExecutable: String = localProperties.getProperty("rust.cargo")
     ?: cargoCandidates.firstOrNull { it.isFile }?.absolutePath
     ?: cargoName
-val rustPath = (listOfNotNull(File(cargoExecutable).parent, cargoBin.absolutePath) + configuredPath)
+val rustPath: String = (listOfNotNull(File(cargoExecutable).parent, cargoBin.absolutePath) + configuredPath)
     .distinct().joinToString(File.pathSeparator)
-val ndkLibclang = listOf("bin", "lib", "lib64").map { File(ndkToolchain, it) }.firstOrNull { directory ->
+val ndkLibclang: File? = listOf("bin", "lib", "lib64").map { File(ndkToolchain, it) }.firstOrNull { directory ->
     listOf("libclang.dll", "libclang.so", "libclang.dylib").any { File(directory, it).isFile }
 }
-val libclangPath = localProperties.getProperty("rust.libclang")
+val libclangPath: String? = localProperties.getProperty("rust.libclang")
     ?: providers.environmentVariable("LIBCLANG_PATH").orNull
     ?: ndkLibclang?.absolutePath
 
-val abiToRustTarget = mapOf(
+val abiToRustTarget: Map<String, String> = mapOf(
     "arm64-v8a" to "aarch64-linux-android",
     "x86_64" to "x86_64-linux-android",
 )
-val targetAbi = (
+val targetAbi: String = (
     providers.gradleProperty("folia.abi").orNull
         ?: localProperties.getProperty("folia.abi")
         ?: "arm64-v8a"
     ).trim()
-val rustTarget = abiToRustTarget[targetAbi]
+val rustTarget: String = abiToRustTarget[targetAbi]
     ?: error("Unsupported folia.abi '$targetAbi'; expected one of ${abiToRustTarget.keys.joinToString(", ")}")
 // NDK 30 rejects unversioned clang targets in its headers, but bindgen derives one from the
 // Rust triple. The hyphenated variable is bindgen's documented form and takes precedence over
 // the underscore variant that cargo-ndk exports.
-val bindgenClangArgs = listOf(
+val bindgenClangArgs: String = listOf(
     "--target=$rustTarget$minimumSdk",
     "--sysroot=${File(ndkToolchain, "sysroot").absolutePath}",
     "-I${File(ndkToolchain, "sysroot/usr/include/$rustTarget").absolutePath}",
@@ -154,16 +154,16 @@ fun releaseProperty(name: String, alternate: String): String? {
         ?: localProperties.getProperty(alternate)
 }
 
-val storePath = releaseProperty("RELEASE_STORE_FILE", "storeFile")
-val storePassword = releaseProperty("RELEASE_STORE_PASSWORD", "storePassword")
+val storePath: String? = releaseProperty("RELEASE_STORE_FILE", "storeFile")
+val storePasswordValue = releaseProperty("RELEASE_STORE_PASSWORD", "storePassword")
 val keyAliasName = releaseProperty("RELEASE_KEY_ALIAS", "keyAlias")
 val keyPasswordValue = releaseProperty("RELEASE_KEY_PASSWORD", "keyPassword")
-val releaseStore = storePath?.takeIf { it.isNotBlank() }?.let { path ->
+val releaseStore: File? = storePath?.takeIf { it.isNotBlank() }?.let { path ->
     val file = File(path)
     if (file.isAbsolute) file else rootProject.file(path)
 }
 val hasReleaseSigning = releaseStore?.isFile == true &&
-    !storePassword.isNullOrBlank() && !keyAliasName.isNullOrBlank() && !keyPasswordValue.isNullOrBlank()
+    !storePasswordValue.isNullOrBlank() && !keyAliasName.isNullOrBlank() && !keyPasswordValue.isNullOrBlank()
 
 android {
     namespace = "com.qlzhj03.folia"
@@ -183,7 +183,7 @@ android {
         if (hasReleaseSigning) {
             create("release") {
                 storeFile = releaseStore
-                this.storePassword = storePassword
+                storePassword = storePasswordValue
                 keyAlias = keyAliasName
                 keyPassword = keyPasswordValue
             }
@@ -212,7 +212,7 @@ android {
     }
 }
 
-val verifyReleaseSigning = tasks.register("verifyReleaseSigning") {
+val verifyReleaseSigning: TaskProvider<Task> = tasks.register("verifyReleaseSigning") {
     group = "verification"
     description = "Fails release builds early when no complete release keystore is configured."
     val ready = hasReleaseSigning
