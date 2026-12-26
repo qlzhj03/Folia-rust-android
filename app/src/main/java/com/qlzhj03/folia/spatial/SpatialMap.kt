@@ -1029,9 +1029,12 @@ private fun DrawScope.drawCardLabels(frame: FloatArray,items: List<SpatialItem>,
             val metrics=DailySpatialProtocol.MAP_CAPTIONS+n*16
             val layoutW=(if(rhine) frame[RH+15] else frame[metrics]).coerceAtLeast(16f)*density
             val layoutH=(if(rhine) frame[RH+16] else frame[metrics+1]).coerceAtLeast(16f)*density
-            val fitRatio=(256f/maxOf(layoutW,layoutH,1f)).coerceAtMost(1f)
-            val textWidth=kotlin.math.round(layoutW*fitRatio).toInt().coerceAtLeast(1)
-            val textHeight=kotlin.math.round(layoutH*fitRatio).toInt().coerceAtLeast(1)
+            val screenScale=if(rhine) frame[o+14] else minOf(w/layoutW,h/layoutH)
+            val bucket=captionBucket(screenScale)
+            val rawW=layoutW*bucket;val rawH=layoutH*bucket
+            val cap=(1280f/maxOf(rawW,rawH,1f)).coerceAtMost(1f)
+            val textWidth=kotlin.math.round(rawW*cap).toInt().coerceAtLeast(1)
+            val textHeight=kotlin.math.round(rawH*cap).toInt().coerceAtLeast(1)
             val cell=frame[o+7].toInt()
             val cached=cache.entries.get(cell)?.takeIf { it.item==item }
             var caption=cached
@@ -1078,6 +1081,14 @@ private fun DislikeGlyph(color: Color) {
     }
 }
 
+/** Pixel-density buckets keep rasterized labels within ~0.93..1.1x of screen pixels so Skia glyphs, not stretched bitmaps, stay crisp. */
+private val captionScaleBuckets=floatArrayOf(.5f,.65f,.85f,1f,1.2f,1.5f,1.85f,2.3f,2.8f,3.5f,4.3f,5.3f,6.5f)
+private fun captionBucket(scale: Float): Float {
+    val s=scale.coerceIn(.5f,6.5f)
+    for(bucket in captionScaleBuckets) if(s<=bucket*1.1f) return bucket
+    return 6.5f
+}
+
 private class CaptionLayout(val item: SpatialItem,val width: Int,val height: Int,val overArt: Boolean,val dark: Boolean,
     val bitmap: android.graphics.Bitmap,val image: ImageBitmap)
 
@@ -1096,7 +1107,7 @@ private class CaptionCache : AutoCloseable {
     private val callback=android.view.Choreographer.FrameCallback { posted=false;if(!closed) revision++ }
 
     fun render(item: SpatialItem,layoutW: Float,layoutH: Float,width: Int,height: Int,density: Float,overArt: Boolean,dark: Boolean,ink: Color): CaptionLayout {
-        val ratio=minOf(width/layoutW.coerceAtLeast(1f),height/layoutH.coerceAtLeast(1f)).coerceIn(.25f,1f)
+        val ratio=minOf(width/layoutW.coerceAtLeast(1f),height/layoutH.coerceAtLeast(1f)).coerceIn(.25f,7f)
         val effDensity=density*ratio
         val baseTitlePx=15.5f*effDensity
         val baseArtistPx=12.5f*effDensity

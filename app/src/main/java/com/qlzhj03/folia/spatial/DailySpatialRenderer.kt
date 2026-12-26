@@ -959,6 +959,13 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        // Curved/angled wall cards otherwise average across the long axis into blurry mips.
+        if (GLES30.glGetString(GLES30.GL_EXTENSIONS)?.contains("GL_EXT_texture_filter_anisotropic") == true) {
+            val maxAniso = FloatArray(1)
+            GLES30.glGetFloatv(MAX_TEXTURE_MAX_ANISOTROPY_EXT, maxAniso, 0)
+            val aniso = minOf(8f, maxAniso[0])
+            if (aniso > 1f) GLES30.glTexParameterf(GLES30.GL_TEXTURE_2D_ARRAY, TEXTURE_MAX_ANISOTROPY_EXT, aniso)
+        }
         GLES30.glGenTextures(1, ids, 0)
         previewTexture = ids[0]
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, previewTexture)
@@ -1919,6 +1926,8 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
 
     companion object {
         private const val COVER_FADE_NANOS = 220_000_000L
+        private const val TEXTURE_MAX_ANISOTROPY_EXT = 0x84FE
+        private const val MAX_TEXTURE_MAX_ANISOTROPY_EXT = 0x84FF
         private val CAPACITY:Int = DailySpatialProtocol.SLOTS
         private val HIGH:Int = 96
         private val SIZE:Int = DailySpatialCovers.SIZE
