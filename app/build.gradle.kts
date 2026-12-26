@@ -106,10 +106,21 @@ val bindgenClangArgs: String = listOf(
 ).joinToString(" ")
 // Third-party AARs may still bundle 32-bit .so files; never package them alongside our 64-bit libs.
 val excludedAbis = (abiToRustTarget.keys - targetAbi) + setOf("armeabi", "armeabi-v7a", "x86")
+val releaseVersion: String = rootProject.file("folia-release").readText().trim().ifEmpty {
+    error("folia-release must contain a version like 0.1.2 or 0.1.2-beta.5")
+}
 val configuredVersionName = providers.gradleProperty("folia.versionName").orNull
-    ?.trim()?.takeIf { it.isNotEmpty() } ?: "0.1.2-beta.5"
+    ?.trim()?.takeIf { it.isNotEmpty() } ?: releaseVersion
 val configuredVersionCode = providers.gradleProperty("folia.versionCode").orNull
-    ?.trim()?.toIntOrNull() ?: 10205
+    ?.trim()?.toIntOrNull() ?: run {
+    val match = Regex("^([0-9]+)\\.([0-9]+)\\.([0-9]+)(?:-[A-Za-z0-9.-]*?([0-9]+))?$").matchEntire(releaseVersion)
+        ?: error("folia-release must be a semver version like 0.1.2 or 0.1.2-beta.5, got: $releaseVersion")
+    val major = match.groupValues[1].toInt()
+    val minor = match.groupValues[2].toInt()
+    val patch = match.groupValues[3].toInt()
+    val stage = match.groupValues[4].ifEmpty { "99" }.toInt().coerceIn(1, 98)
+    major * 1_000_000 + minor * 10_000 + patch * 100 + stage
+}
 
 abstract class StageNative : DefaultTask() {
     @get:Input

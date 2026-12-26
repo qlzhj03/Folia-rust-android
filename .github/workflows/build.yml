@@ -1,23 +1,157 @@
-# Manual release build for every Android ABI; with a tag it attaches the APKs to that release.
+# Release builds for every Android ABI. Realeco (stable) is triggered by main's folia-release;
+# Limo (pre-release) is a rolling nightly updated with build-metadata and APKs.
 name: Build
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - folia-release
+  schedule:
+    - cron: '0 2 * * *'
   workflow_dispatch:
     inputs:
-      tag:
-        description: Release tag to build and upload to (empty builds the selected branch and keeps the APKs as artifacts)
+      version:
+        description: 'Version to build (e.g. 0.1.2 or 0.1.2-beta.5); empty uses folia-release'
         required: false
-        default: ""
+        default: ''
+        type: string
+      channel:
+        description: 'Release channel (stable creates a draft; prerelease publishes a rolling Limo release)'
+        required: true
+        default: prerelease
+        type: choice
+        options:
+          - prerelease
+          - stable
 
 permissions:
   contents: write
+
+concurrency:
+  group: ${{ github.event_name == 'push' && 'realeco-release' || github.event_name == 'schedule' && 'limo-nightly' || format('manual-release-{0}-{1}', github.ref, inputs.channel) }}
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  validate-release:
+    name: Validate release metadata
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      version_code: ${{ steps.meta.outputs.version_code }}
+      channel: ${{ steps.meta.outputs.channel }}
+      should_build: ${{ steps.meta.outputs.should_build }}
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Determine version and channel
+        id: meta
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_INPUT: ${{ inputs.version }}
+          CHANNEL_INPUT: ${{ inputs.channel }}
+        run: |
+          set -euo pipefail
+          RELEASE_FILE=folia-release
+          RELEASES_FILE="$(mktemp)"
+          trap 'rm -f "${RELEASES_FILE}"' EXIT
+          gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" > "${RELEASES_FILE}"
+
+          if [[ "${{ github.event_name }}" == "push" ]]; then
+            COMMIT_MESSAGE="$(git log -1 --format=%B)"
+            VERSION="$(RELEASE_FILE_CONTENT="$(cat "$RELEASE_FILE")" COMMIT_MESSAGE="$COMMIT_MESSAGE" node -e "
+              const { validateRealecoReleaseMetadata } = require('./tools/shared/foliaReleaseMetadata.cjs');
+              process.stdout.write(validateRealecoReleaseMetadata({
+                commitMessage: process.env.COMMIT_MESSAGE,
+                releaseFileContent: process.env.RELEASE_FILE_CONTENT,
+              }));
+            ")"
+            VERSION="$VERSION" RELEASES_FILE="$RELEASES_FILE" node -e "
+              const { validateStableRelease } = require('./tools/shared/foliaReleaseMetadata.cjs');
+              validateStableRelease({ version: process.env.VERSION, releases: JSON.parse(require('fs').readFileSync(process.env.RELEASES_FILE, 'utf8')) });
+            " >> "$GITHUB_OUTPUT"
+            echo "channel=stable" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ github.event_name }}" == "schedule" ]]; then
+            BASE_VERSION="$(sed 's/-.*//' "$RELEASE_FILE" | tr -d '\n')"
+            VERSION="${BASE_VERSION}-beta.$(date -u +%s)"
+            echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+            echo "tag=limo" >> "$GITHUB_OUTPUT"
+            echo "channel=prerelease" >> "$GITHUB_OUTPUT"
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          else
+            VERSION="${VERSION_INPUT:-$(cat "$RELEASE_FILE" | tr -d '\n')}"
+            if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]; then
+              echo "::error::Version must be A.B.C or A.B.C-beta.N, got: $VERSION"
+              exit 1
+            fi
+            if [[ "$CHANNEL_INPUT" == "stable" ]]; then
+              if [[ "$VERSION" == *-* ]]; then
+                echo "::error::Stable channel requires a plain A.B.C version, got: $VERSION"
+                exit 1
+              fi
+              VERSION="$VERSION" RELEASES_FILE="$RELEASES_FILE" node -e "
+                const { validateStableRelease } = require('./tools/shared/foliaReleaseMetadata.cjs');
+                validateStableRelease({
+                  version: process.env.VERSION,
+                  releases: JSON.parse(require('fs').readFileSync(process.env.RELEASES_FILE, 'utf8')),
+                  allowLowerThanPublished: true,
+                });
+              " >> "$GITHUB_OUTPUT"
+              echo "channel=stable" >> "$GITHUB_OUTPUT"
+            elif [[ "$CHANNEL_INPUT" == "prerelease" && "$VERSION" != *-* ]]; then
+              echo "::error::Pre-release version must contain a suffix like -beta.5, got: $VERSION"
+              exit 1
+            else
+              echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+              echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+              echo "channel=prerelease" >> "$GITHUB_OUTPUT"
+              echo "should_build=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
+          VERSION_CODE="$(VERSION="$VERSION" node -e "
+            const { versionCode } = require('./tools/shared/foliaReleaseMetadata.cjs');
+            const code = versionCode(process.env.VERSION);
+            if (!code) throw new Error('Unable to derive versionCode from ' + process.env.VERSION);
+            process.stdout.write(String(code));
+          ")"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "Resolved version=$VERSION versionCode=$VERSION_CODE"
+
+      - name: Clean up orphaned release tag
+        if: steps.meta.outputs.should_build == 'true' && steps.meta.outputs.channel == 'stable'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1 \
+            && gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${RELEASE_TAG}"
+          fi
+
+      - name: Clean up rolling pre-release
+        if: steps.meta.outputs.should_build == 'true' && steps.meta.outputs.channel == 'prerelease'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release delete "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --cleanup-tag --yes >/dev/null 2>&1 || true
+
   build:
     name: ${{ matrix.name }}
+    needs: validate-release
+    if: needs.validate-release.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -27,9 +161,7 @@ jobs:
           - { name: android-arm64, abi: arm64-v8a, target: aarch64-linux-android }
           - { name: android-x86_64, abi: x86_64, target: x86_64-linux-android }
     steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ inputs.tag || github.ref }}
+      - uses: actions/checkout@v6
       - name: Set up JDK 25
         uses: actions/setup-java@v5
         with:
@@ -70,37 +202,6 @@ jobs:
             echo "::error::ANDROID_KEYSTORE_BASE64 secret is required for release builds."
             exit 1
           fi
-      - name: Resolve version
-        id: version
-        shell: bash
-        run: |
-          set -euo pipefail
-          tag="${{ inputs.tag }}"
-          release_ver="${tag:-${GITHUB_SHA::7}}"
-          version_name="0.1.0"
-          version_code="1"
-          if [ -n "$tag" ]; then
-            stripped="${tag#v}"
-            version_name="$stripped"
-            core="${stripped%%-*}"
-            stage=99
-            if [[ "$stripped" == *-* ]]; then
-              pre="${stripped#*-}"
-              if [[ "$pre" =~ ([0-9]+)$ ]]; then
-                stage=$((10#${BASH_REMATCH[1]}))
-                if [ "$stage" -lt 1 ]; then stage=1; fi
-                if [ "$stage" -gt 98 ]; then stage=98; fi
-              else
-                stage=1
-              fi
-            fi
-            if [[ "$core" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
-              version_code=$((10#${BASH_REMATCH[1]} * 1000000 + 10#${BASH_REMATCH[2]} * 10000 + 10#${BASH_REMATCH[3]} * 100 + stage))
-            fi
-          fi
-          echo "release_ver=$release_ver" >> "$GITHUB_OUTPUT"
-          echo "version_name=$version_name" >> "$GITHUB_OUTPUT"
-          echo "version_code=$version_code" >> "$GITHUB_OUTPUT"
       - name: Build release APK
         shell: bash
         env:
@@ -111,14 +212,16 @@ jobs:
           set -euo pipefail
           ./gradlew assembleRelease --no-daemon \
             -Pfolia.abi="${{ matrix.abi }}" \
-            -Pfolia.versionName="${{ steps.version.outputs.version_name }}" \
-            -Pfolia.versionCode="${{ steps.version.outputs.version_code }}"
+            -Pfolia.versionName="${{ needs.validate-release.outputs.version }}" \
+            -Pfolia.versionCode="${{ needs.validate-release.outputs.version_code }}"
       - name: Package APK
         id: package
         shell: bash
+        env:
+          RELEASE_VERSION: ${{ needs.validate-release.outputs.version }}
         run: |
           set -euo pipefail
-          apk="folia-${{ steps.version.outputs.release_ver }}-${{ matrix.name }}.apk"
+          apk="folia-${RELEASE_VERSION}-${{ matrix.name }}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$apk"
           sha256="$(sha256sum "$apk" | awk '{print $1}')"
           size="$(stat -c%s "$apk")"
@@ -133,9 +236,68 @@ jobs:
         with:
           name: ${{ matrix.name }}
           path: ${{ steps.package.outputs.file }}
-      - name: Upload to release
-        if: inputs.tag != ''
+
+  publish:
+    name: Publish ${{ needs.validate-release.outputs.channel }} release
+    needs: [validate-release, build]
+    if: needs.validate-release.outputs.should_build == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Download packaged artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+      - name: Generate release notes
+        shell: bash
+        env:
+          CHANNEL: ${{ needs.validate-release.outputs.channel }}
+          RELEASE_VERSION: ${{ needs.validate-release.outputs.version }}
+          RELEASE_TAG: ${{ needs.validate-release.outputs.tag }}
+          BASE_VERSION: ${{ needs.validate-release.outputs.version }}
+        run: |
+          set -euo pipefail
+          BASE_VERSION="${BASE_VERSION%%-*}"
+          node <<'NODE'
+          const fs = require('fs');
+          const channel = process.env.CHANNEL;
+          const templatePath = channel === 'stable'
+            ? '.github/release-draft-template.md'
+            : '.github/release-candidate-template.md';
+          let template = fs.readFileSync(templatePath, 'utf8');
+          const replacements = {
+            VERSION: process.env.RELEASE_VERSION || '',
+            TAG: process.env.RELEASE_TAG || '',
+            BASE_VERSION: process.env.BASE_VERSION || '',
+            PRERELEASE_LABEL: channel === 'stable' ? '' : (process.env.RELEASE_VERSION || '').replace(/^[0-9]+\.[0-9]+\.[0-9]+-/, ''),
+            TARGET_REF: process.env.GITHUB_SHA || '',
+            REPOSITORY: process.env.GITHUB_REPOSITORY || '',
+          };
+          for (const [key, value] of Object.entries(replacements)) {
+            template = template.split(`{{${key}}}`).join(value);
+          }
+          fs.writeFileSync('release-notes.md', `${template.trim()}\n`);
+          NODE
+      - name: Publish GitHub release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ inputs.tag }}" "${{ steps.package.outputs.file }}" --clobber
+          CHANNEL: ${{ needs.validate-release.outputs.channel }}
+          RELEASE_TAG: ${{ needs.validate-release.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.validate-release.outputs.version }}
+        run: |
+          set -euo pipefail
+          mapfile -d '' files < <(find release-artifacts -type f -name '*.apk' -print0)
+          if [[ "$CHANNEL" == "stable" ]]; then
+            if gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+              gh release upload "${RELEASE_TAG}" "${files[@]}" --repo "${GITHUB_REPOSITORY}" --clobber
+              gh release edit "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --title "Folia ${RELEASE_VERSION}" --notes-file release-notes.md
+            else
+              gh release create "${RELEASE_TAG}" "${files[@]}" --repo "${GITHUB_REPOSITORY}" \
+                --title "Folia ${RELEASE_VERSION}" --notes-file release-notes.md --target "${GITHUB_SHA}" --draft
+            fi
+          else
+            gh release create "${RELEASE_TAG}" "${files[@]}" --repo "${GITHUB_REPOSITORY}" \
+              --title "Limo Pre-Release (${RELEASE_VERSION})" --notes-file release-notes.md \
+              --target "${GITHUB_SHA}" --prerelease
+          fi
