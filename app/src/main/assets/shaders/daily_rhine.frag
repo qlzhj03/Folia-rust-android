@@ -237,9 +237,9 @@ vec3 areaGlassLight(vec3 normal,float frost,float fresnel,vec4 emitter,vec4 emit
 }
 // Two bounded area lights share the existing glass pass. Occlusion and source
 // selection are cached in Rust; the combined result uses the existing HDR shoulder.
-float glassVisibility(float packed,vec2 uv){
- if(packed==2340.)return 1.;if(packed==0.)return 0.;
- uint bits=uint(packed);vec4 v=vec4(bits&7u,(bits>>3)&7u,(bits>>6)&7u,(bits>>9)&7u)*.25;
+float glassVisibility(float packedMask,vec2 uv){
+ if(packedMask==2340.)return 1.;if(packedMask==0.)return 0.;
+ uint bits=uint(packedMask);vec4 v=vec4(bits&7u,(bits>>3)&7u,(bits>>6)&7u,(bits>>9)&7u)*.25;
  return mix(mix(v.x,v.y,uv.x),mix(v.z,v.w,uv.x),uv.y);
 }
 vec3 coverGlassLight(vec3 normal,float frost,float fresnel){

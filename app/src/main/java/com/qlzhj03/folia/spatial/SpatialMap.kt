@@ -9,6 +9,7 @@ import android.content.Context
 import android.graphics.SurfaceTexture
 import android.os.Handler
 import android.os.Looper
+import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.TextureView
@@ -58,6 +59,11 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -275,7 +281,8 @@ fun SpatialMap(
                 controller.ready && controller.entry == null && !controller.contextActive) {
                 customActions = listOf(CustomAccessibilityAction("歌词") { controller.openPlayingLyrics(cell); true })
             }
-        }.pointerInteropFilter { if(interactive) controller.touch(it, collectionProjection) else true })
+        }.pointerInteropFilter { if(interactive) controller.touch(it, collectionProjection) else true }
+            .mapMouseGestures(interactive, collectionProjection) { controller.touch(it, collectionProjection) })
         MapCaptions(controller,shownItems,dark,controller.playingIndex,playing,captionMeasurer,captionCache) { cell,song -> controller.play(cell,song) }
         }
         }
@@ -324,6 +331,58 @@ fun SpatialMap(
                 SceneLabel(controller.failure!!,dark)
                 SceneIcon(SceneGlyph.Retry,"重试",dark,controller.rhineScene,onClick={controller.retry()})
             }
+        }
+    }
+}
+
+// Mouse button streams arrive through Compose pointer input rather than pointerInteropFilter's touch path.
+private fun Modifier.mapMouseGestures(
+    enabled: Boolean,
+    projection: CollectionEntry?,
+    onMotion: (MotionEvent) -> Unit,
+): Modifier = pointerInput(enabled, projection) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        if (down.type != PointerType.Mouse || !enabled) return@awaitEachGesture
+        val downTime = android.os.SystemClock.uptimeMillis()
+        var lastX = down.position.x
+        var lastY = down.position.y
+        fun dispatch(action: Int, pressed: Boolean) {
+            val props = arrayOf(MotionEvent.PointerProperties().apply {
+                id = 0
+                toolType = MotionEvent.TOOL_TYPE_MOUSE
+            })
+            val coords = arrayOf(MotionEvent.PointerCoords().apply {
+                x = lastX; y = lastY; pressure = if (pressed) 1f else 0f; size = 1f
+            })
+            val event = MotionEvent.obtain(
+                downTime, android.os.SystemClock.uptimeMillis(), action, 1, props, coords,
+                0, if (pressed) MotionEvent.BUTTON_PRIMARY else 0, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0,
+            )
+            try { onMotion(event) } finally { event.recycle() }
+        }
+        dispatch(MotionEvent.ACTION_DOWN, true)
+        var ended = false
+        try {
+            while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id }
+                if (change == null) {
+                    dispatch(MotionEvent.ACTION_CANCEL, false)
+                    ended = true
+                    break
+                }
+                lastX = change.position.x; lastY = change.position.y
+                if (!change.pressed) {
+                    dispatch(if (event.type == PointerEventType.Release) MotionEvent.ACTION_UP else MotionEvent.ACTION_CANCEL, false)
+                    ended = true
+                    break
+                }
+                dispatch(MotionEvent.ACTION_MOVE, true)
+                change.consume()
+            }
+        } finally {
+            if (!ended) dispatch(MotionEvent.ACTION_CANCEL, false)
         }
     }
 }
