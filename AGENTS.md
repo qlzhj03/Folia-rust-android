@@ -33,6 +33,11 @@ Folia 的 Android 移植：Kotlin/Compose 界面 + Android Media3 外壳，业�
   cargo ndk -t arm64-v8a --platform 26 clippy -p folia-bridge -- -D warnings
   ```
 
+## Git 开发规范
+
+- 改代码先开分支，通过 PR 合并到 `main`，不要直接向 `main` 提交或推送；不要为了验证流程随意推送分支或触发 CI。
+- 例外：正式版发版提交按 `.github/workflows/build.yml` 的约定在 `main` 上完成，提交信息严格为 `release: vA.B.C`，且同提交将 `folia-release` 改为 `A.B.C`。
+
 ## 仓库结构与注意事项
 
 - `crates/`：工作区成员为 `crates/*`，edition 2024，工具链锁定 1.100.1（`rustfmt.toml` 最大行宽 120）。

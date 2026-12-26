@@ -75,6 +75,60 @@ keytool -genkeypair -v -keystore key/folia-rust.jks -alias folia-rust -keyalg RS
 - 发布说明由 `.github/release-draft-template.md` / `.github/release-candidate-template.md` 生成；APK 文件名形如 `folia-<版本>-android-arm64.apk` 与 `folia-<版本>-android-x86_64.apk`。
 - 发布构建仍要求配置签名 Secrets（`ANDROID_KEYSTORE_BASE64`、`RELEASE_STORE_PASSWORD`、`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD`），缺配置直接失败。
 
+### 应用内更新与签名清单
+
+应用内「检查更新」默认从本项目 GitHub Releases 读取签名清单：
+
+| 频道 | 默认清单地址 | 说明 |
+| --- | --- | --- |
+| 正式版（Stable） | `https://github.com/qlzhj03/Folia-rust-android/releases/latest/download/latest.json` | 指向最新已公开的正式 Release；草稿需手动公开后才会被 `latest` 命中 |
+| 内测版（Beta） | `https://github.com/qlzhj03/Folia-rust-android/releases/download/limo/latest.json` | 指向滚动更新的 `limo` 预发布 |
+
+更新源 `OFFICIAL` 与 `GITHUB` 默认都使用上表地址。需要自建更新源时，可设置环境变量覆盖（运行时优先，其次编译期；仅接受 HTTPS）：
+
+```bash
+# 构建时注入自定义清单地址（Gradle 调用 cargo 时会继承环境变量）
+FOLIA_UPDATE_URL=https://updates.example.com/latest.json ./gradlew assembleRelease -Pfolia.abi=arm64-v8a
+# 只覆盖 OFFICIAL 更新源
+FOLIA_OFFICIAL_UPDATE_URL=https://updates.example.com/official/latest.json ./gradlew assembleRelease -Pfolia.abi=arm64-v8a
+```
+
+自定义服务需同时提供清单 `latest.json` 与签名 `latest.json.sig`：签名是对**清单原始字节**的标准 Base64 Ed25519 签名（64 字节），由 `crates/folia-bridge/src/updater.rs` 中的 `PUBLIC_KEY` 校验。清单格式如下，两个 ABI 的 APK URL、SHA-256、大小及 `version` / `published_at` / `notes` 均包含在签名保护范围内：
+
+```json
+{
+  "version": "0.1.3",
+  "published_at": "2026-01-01T00:00:00Z",
+  "notes": { "zh-CN": "更新说明", "en": "Release notes" },
+  "targets": {
+    "android-arm64": {
+      "url": "https://github.com/qlzhj03/Folia-rust-android/releases/download/v0.1.3/folia-0.1.3-android-arm64.apk",
+      "sha256": "<64 位小写十六进制>",
+      "size": 12345678
+    },
+    "android-x86_64": {
+      "url": "https://github.com/qlzhj03/Folia-rust-android/releases/download/v0.1.3/folia-0.1.3-android-x86_64.apk",
+      "sha256": "<64 位小写十六进制>",
+      "size": 12345678
+    }
+  }
+}
+```
+
+发布工作流会在 `publish` 阶段生成 `latest.json` 并用仓库 Secret `FOLIA_UPDATE_SIGNING_KEY` 签名产出 `latest.json.sig`，与 APK 一并上传到 Release。该 Secret 必须与 `updater.rs` 的 `PUBLIC_KEY` 配对，缺失或与公钥不匹配时工作流会直接失败并给出明确错误，不会上传未签名清单或跳过验签。私钥只保存在 GitHub Secrets 中，不要提交进仓库。
+
+如需轮换更新签名密钥，可用 Node 生成新的 Ed25519 密钥对，把私钥（PKCS#8 DER 的 Base64）设为 `FOLIA_UPDATE_SIGNING_KEY`，并把公钥原始 32 字节写入 `updater.rs` 的 `PUBLIC_KEY`（同时更新 `tools/shared/signUpdateManifest.cjs` 中的期望公钥）：
+
+```bash
+node -e '
+const c = require("crypto");
+const { publicKey, privateKey } = c.generateKeyPairSync("ed25519");
+console.log("FOLIA_UPDATE_SIGNING_KEY=" + privateKey.export({ format: "der", type: "pkcs8" }).toString("base64"));
+const spki = publicKey.export({ format: "der", type: "spki" });
+console.log("PUBLIC_KEY=" + spki.subarray(-32).toString("hex"));
+'
+```
+
 ### 日常开发：Waydroid x86_64 debug（Arch Linux）
 
 推荐日常开发在 Waydroid 中跑原生 `x86_64` debug 包（不要让 Waydroid 通过转译跑 arm64 包），发布前再用 arm64 release 包上真机验收：

@@ -13,9 +13,14 @@ use ring::digest::{Context, SHA256};
 use ring::signature::{ED25519, UnparsedPublicKey};
 use serde::Deserialize;
 
-/// No manifest endpoint ships with this build. Point this at an HTTPS `latest.json` you control to
-/// re-enable in-app updates; leaving it empty disables the check instead of failing at runtime.
-pub const MANIFEST_URL: &str = "";
+/// Default stable manifest endpoint hosted as an asset on this project's GitHub Releases.
+/// The stable channel uses GitHub's `latest` release alias (non-draft, non-prerelease); the beta
+/// channel uses the rolling `limo` prerelease. Override either with the `FOLIA_UPDATE_URL`
+/// environment variable (runtime or compile time) or `FOLIA_OFFICIAL_UPDATE_URL` for the Official
+/// source.
+pub const MANIFEST_URL: &str = "https://github.com/qlzhj03/Folia-rust-android/releases/latest/download/latest.json";
+
+const BETA_MANIFEST_URL: &str = "https://github.com/qlzhj03/Folia-rust-android/releases/download/limo/latest.json";
 
 const MANIFEST_TIMEOUT: Duration = Duration::from_secs(15);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
@@ -24,8 +29,8 @@ const MAX_SIG_BYTES: usize = 1024;
 
 // Ed25519 public key matching the offline release signing key (32 bytes raw).
 pub const PUBLIC_KEY: [u8; 32] = [
-    0x32, 0x6d, 0xc7, 0x49, 0xba, 0xd7, 0x50, 0xe0, 0xae, 0xdb, 0xc3, 0x45, 0xe6, 0x5e, 0x38, 0xa0, 0x8e, 0xeb, 0x86,
-    0x35, 0xb5, 0x30, 0x00, 0x1b, 0xb0, 0x85, 0xf7, 0x32, 0x44, 0x90, 0x42, 0x31,
+    0xa3, 0x0a, 0xc4, 0xc3, 0xc2, 0x66, 0xb6, 0xbc, 0xd8, 0xf9, 0x8d, 0x3d, 0x05, 0x45, 0x79, 0x39, 0xec, 0xc7, 0xfe,
+    0xa1, 0x67, 0xc6, 0x67, 0x2e, 0xe4, 0x84, 0x64, 0x62, 0xa9, 0xde, 0xff, 0x28,
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -105,18 +110,51 @@ pub struct TargetArtifact {
     pub size: u64,
 }
 
-pub fn manifest_url_for(_source: UpdateSource, _channel: UpdateChannel) -> String {
-    if cfg!(debug_assertions)
-        && let Ok(url) = std::env::var("FOLIA_UPDATE_URL")
-        && !url.trim().is_empty()
-    {
+fn env_url(name: &str) -> Option<String> {
+    std::env::var(name).ok().and_then(|value| {
+        let trimmed = value.trim();
+        (!trimmed.is_empty()).then(|| trimmed.to_owned())
+    })
+}
+
+fn build_time_url(value: Option<&'static str>) -> Option<String> {
+    value.and_then(|raw| {
+        let trimmed = raw.trim();
+        (!trimmed.is_empty()).then(|| trimmed.to_owned())
+    })
+}
+
+fn resolve_manifest_url(
+    channel: UpdateChannel,
+    runtime_override: Option<String>,
+    build_override: Option<String>,
+) -> String {
+    if let Some(url) = runtime_override {
         return url;
     }
-    MANIFEST_URL.trim().to_owned()
+    if let Some(url) = build_override {
+        return url;
+    }
+    match channel {
+        UpdateChannel::Stable => MANIFEST_URL.trim().to_owned(),
+        UpdateChannel::Beta => BETA_MANIFEST_URL.to_owned(),
+    }
+}
+
+pub fn manifest_url_for(source: UpdateSource, channel: UpdateChannel) -> String {
+    let runtime_override = env_url("FOLIA_UPDATE_URL").or_else(|| match source {
+        UpdateSource::Official => env_url("FOLIA_OFFICIAL_UPDATE_URL"),
+        UpdateSource::Github => None,
+    });
+    let build_override = build_time_url(option_env!("FOLIA_UPDATE_URL")).or_else(|| match source {
+        UpdateSource::Official => build_time_url(option_env!("FOLIA_OFFICIAL_UPDATE_URL")),
+        UpdateSource::Github => None,
+    });
+    resolve_manifest_url(channel, runtime_override, build_override)
 }
 
 pub fn check_https_url(url: &str) -> Result<(), String> {
-    if url.starts_with("https://") || (cfg!(debug_assertions) && url.starts_with("http://127.0.0.1")) {
+    if url.starts_with("https://") || ((cfg!(debug_assertions) || cfg!(test)) && url.starts_with("http://127.0.0.1")) {
         Ok(())
     } else {
         Err("update URL must use HTTPS".to_owned())
@@ -332,7 +370,7 @@ enum FetchOutcome {
 }
 
 async fn fetch_bounded(client: &reqwest::Client, url: &str, max_bytes: usize) -> Result<FetchOutcome, String> {
-    check_https_url(url)?;
+    check_https_url(url).map_err(|_| "更新地址必须使用 HTTPS".to_owned())?;
     let mut resp = client.get(url).send().await.map_err(|err| format!("网络请求失败: {err}"))?;
     if resp.status() == reqwest::StatusCode::NOT_FOUND {
         return Ok(FetchOutcome::NotFound);
@@ -370,20 +408,33 @@ async fn check_remote(
     locale: &str,
     cache_dir: &Path,
 ) -> Result<Option<UpdateSnapshot>, String> {
+    check_remote_with_key(url, current_version, abi, locale, cache_dir, &PUBLIC_KEY).await
+}
+
+async fn check_remote_with_key(
+    url: &str,
+    current_version: &str,
+    abi: &str,
+    locale: &str,
+    cache_dir: &Path,
+    public_key: &[u8],
+) -> Result<Option<UpdateSnapshot>, String> {
     let client = build_http_client(MANIFEST_TIMEOUT, current_version)?;
     let sig_url = format!("{url}.sig");
     let (manifest_res, sig_res) =
         tokio::join!(fetch_bounded(&client, url, MAX_MANIFEST_BYTES), fetch_bounded(&client, &sig_url, MAX_SIG_BYTES));
-    let payload = match manifest_res? {
+    let payload = match manifest_res.map_err(|err| format!("获取更新清单失败: {err}"))? {
         FetchOutcome::Ok(bytes) => bytes,
-        FetchOutcome::NotFound => return Ok(None),
+        FetchOutcome::NotFound => {
+            return Err("未找到更新清单 (HTTP 404)，当前频道可能尚未发布版本".to_owned());
+        }
     };
-    let sig_bytes = match sig_res? {
+    let sig_bytes = match sig_res.map_err(|err| format!("获取更新签名失败: {err}"))? {
         FetchOutcome::Ok(bytes) => bytes,
         FetchOutcome::NotFound => return Err("签名文件缺失 (HTTP 404)".to_owned()),
     };
     let sig_text = std::str::from_utf8(&sig_bytes).map_err(|_| "签名编码无效".to_owned())?;
-    verify_manifest_signature(&payload, sig_text, &PUBLIC_KEY)?;
+    verify_manifest_signature(&payload, sig_text, public_key)?;
     let manifest = parse_manifest(&payload)?;
     if !is_newer(current_version, &manifest.version) {
         return Ok(None);
@@ -393,7 +444,7 @@ async fn check_remote(
     };
     let target_id = target_id.to_owned();
     let artifact = artifact.clone();
-    check_https_url(&artifact.url)?;
+    check_https_url(&artifact.url).map_err(|_| "安装包地址必须使用 HTTPS".to_owned())?;
     let notes = select_notes(&manifest.notes, locale);
     let ready_path = apk_final_path(cache_dir, &manifest.version);
     let already_ready = ready_path.is_file() && is_ready_apk_matching(&ready_path, &artifact.sha256);
@@ -727,7 +778,7 @@ impl UpdateHost {
         if url.is_empty() {
             guard.snapshot = UpdateSnapshot {
                 phase: UpdatePhase::Error,
-                error: "此构建未启用在线更新".to_owned(),
+                error: "未配置更新清单地址".to_owned(),
                 ..UpdateSnapshot::default()
             };
             return;
@@ -823,5 +874,335 @@ impl UpdateHost {
             }
         });
         guard.task = Some(task.abort_handle());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ring::signature::{Ed25519KeyPair, KeyPair};
+
+    fn test_keypair() -> Result<(Ed25519KeyPair, Vec<u8>), String> {
+        let rng = ring::rand::SystemRandom::new();
+        let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).map_err(|_| "cannot generate test keypair".to_owned())?;
+        let pair =
+            Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).map_err(|_| "cannot parse generated test keypair".to_owned())?;
+        let public = pair.public_key().as_ref().to_vec();
+        Ok((pair, public))
+    }
+
+    fn sign_b64(pair: &Ed25519KeyPair, payload: &[u8]) -> String {
+        base64::engine::general_purpose::STANDARD.encode(pair.sign(payload).as_ref())
+    }
+
+    fn temp_cache_dir(label: &str) -> Result<PathBuf, String> {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!("folia-updater-{label}-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
+        Ok(dir)
+    }
+
+    fn spawn_http_server(
+        routes: BTreeMap<String, (u16, Vec<u8>)>,
+        expected_requests: usize,
+    ) -> Result<(String, std::thread::JoinHandle<()>), String> {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|err| err.to_string())?;
+        let addr = listener.local_addr().map_err(|err| err.to_string())?;
+        let handle = std::thread::spawn(move || {
+            for _ in 0..expected_requests {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    break;
+                };
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                let mut request = Vec::new();
+                let mut chunk = [0u8; 1024];
+                loop {
+                    match stream.read(&mut chunk) {
+                        Ok(0) => break,
+                        Ok(n) => {
+                            request.extend_from_slice(&chunk[..n]);
+                            if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                                break;
+                            }
+                        }
+                        Err(_) => break,
+                    }
+                }
+                let text = String::from_utf8_lossy(&request);
+                let path = text.lines().next().and_then(|line| line.split_whitespace().nth(1)).unwrap_or("/");
+                let (status, body) =
+                    routes.get(path).map(|(status, body)| (*status, body.as_slice())).unwrap_or((404, &[][..]));
+                let reason = if status == 200 { "OK" } else { "Not Found" };
+                let header = format!(
+                    "HTTP/1.1 {status} {reason}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(header.as_bytes());
+                let _ = stream.write_all(body);
+                let _ = stream.flush();
+            }
+        });
+        Ok((format!("http://{addr}"), handle))
+    }
+
+    fn run_check(
+        url: &str,
+        current_version: &str,
+        abi: &str,
+        locale: &str,
+        cache_dir: &Path,
+        public_key: &[u8],
+    ) -> Result<Option<UpdateSnapshot>, String> {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .map_err(|err| err.to_string())?;
+        runtime.block_on(check_remote_with_key(url, current_version, abi, locale, cache_dir, public_key))
+    }
+
+    #[test]
+    fn semver_ordering_and_newer_detection() {
+        assert!(is_newer("0.1.2", "0.1.3"));
+        assert!(is_newer("v0.1.2", "0.2.0"));
+        assert!(!is_newer("0.2.0", "0.2.0"));
+        assert!(!is_newer("0.2.0", "0.1.9"));
+        assert!(is_newer("0.2.0-beta.1", "0.2.0"));
+        assert!(is_newer("0.2.0-beta.1", "0.2.0-beta.2"));
+        assert!(is_newer("0.2.0-beta.2", "0.2.0-beta.10"));
+        assert!(is_newer("0.2.0-beta.2", "0.2.0-rc.1"));
+        assert!(!is_newer("0.2.0", "0.2.0+build.5"));
+        assert!(!is_newer("not-a-version", "1.0.0"));
+        assert!(!is_newer("1.0.0", "not-a-version"));
+        assert!(parse_semver("1.2.3-alpha.1+build").is_some());
+        assert!(parse_semver("1.2").is_none());
+        assert!(parse_semver("1.2.3-").is_none());
+        assert!(parse_semver("1.2.3+").is_none());
+        assert!(parse_semver("1.2.3+build.5").is_some());
+    }
+
+    #[test]
+    fn manifest_parsing_defaults_and_errors() -> Result<(), String> {
+        let payload = br#"{
+            "version": "0.2.0",
+            "published_at": "2026-01-01T00:00:00Z",
+            "notes": {"zh-CN": "\u65b0\u7248\u672c", "en": "New release"},
+            "targets": {
+                "android-arm64": {
+                    "url": "https://example.com/folia-arm64.apk",
+                    "sha256": "deadbeef",
+                    "size": 123
+                }
+            }
+        }"#;
+        let manifest = parse_manifest(payload)?;
+        assert_eq!(manifest.version, "0.2.0");
+        assert_eq!(manifest.published_at, "2026-01-01T00:00:00Z");
+        assert_eq!(manifest.notes.get("en").map(String::as_str), Some("New release"));
+        let arm64 = manifest.targets.get("android-arm64").ok_or("missing arm64 target")?;
+        assert_eq!(arm64.size, 123);
+        assert_eq!(arm64.url, "https://example.com/folia-arm64.apk");
+
+        let minimal = parse_manifest(br#"{"version":"1.0.0"}"#)?;
+        assert!(minimal.published_at.is_empty());
+        assert!(minimal.notes.is_empty());
+        assert!(minimal.targets.is_empty());
+        assert!(parse_manifest(b"not json").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn target_selection_prefers_primary_abi_then_universal() -> Result<(), String> {
+        let manifest = parse_manifest(
+            br#"{
+                "version": "1.0.0",
+                "targets": {
+                    "android-arm64": {"url": "https://example.com/arm64.apk", "sha256": "a", "size": 1},
+                    "android-x86_64": {"url": "https://example.com/x86_64.apk", "sha256": "b", "size": 2}
+                }
+            }"#,
+        )?;
+        let (id, artifact) = select_target(&manifest, "arm64-v8a").ok_or("missing arm64 selection")?;
+        assert_eq!(id, "android-arm64");
+        assert_eq!(artifact.sha256, "a");
+        let (id, artifact) = select_target(&manifest, "x86_64").ok_or("missing x86_64 selection")?;
+        assert_eq!(id, "android-x86_64");
+        assert_eq!(artifact.sha256, "b");
+        assert_eq!(target_id_for_abi("aarch64"), "android-arm64");
+        assert_eq!(target_id_for_abi("amd64"), "android-x86_64");
+        assert_eq!(target_id_for_abi("mips"), "android-universal");
+        assert!(select_target(&manifest, "armeabi-v7a").is_none());
+
+        let universal = parse_manifest(
+            br#"{
+                "version": "1.0.0",
+                "targets": {
+                    "android-universal": {"url": "https://example.com/universal.apk", "sha256": "u", "size": 3}
+                }
+            }"#,
+        )?;
+        let (id, artifact) = select_target(&universal, "arm64-v8a").ok_or("missing universal fallback")?;
+        assert_eq!(id, "android-universal");
+        assert_eq!(artifact.sha256, "u");
+        Ok(())
+    }
+
+    #[test]
+    fn signature_verification_accepts_valid_and_rejects_invalid() -> Result<(), String> {
+        let (pair, public) = test_keypair()?;
+        let payload = br#"{"version":"0.2.0"}"#;
+        let signature = sign_b64(&pair, payload);
+        verify_manifest_signature(payload, &signature, &public)?;
+        verify_manifest_signature(payload, &format!("{signature}\n"), &public)?;
+
+        assert!(verify_manifest_signature(b"{\"version\":\"9.9.9\"}", &signature, &public).is_err());
+        assert!(verify_manifest_signature(payload, "not-base64!", &public).is_err());
+        assert!(verify_manifest_signature(payload, "AAAA", &public).is_err());
+        let (_, other_public) = test_keypair()?;
+        assert!(verify_manifest_signature(payload, &signature, &other_public).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn url_validation_and_manifest_url_resolution() {
+        assert!(check_https_url("https://example.com/latest.json").is_ok());
+        assert!(check_https_url("http://example.com/latest.json").is_err());
+        assert!(check_https_url("ftp://example.com/latest.json").is_err());
+        assert!(check_https_url("file:///tmp/latest.json").is_err());
+        assert!(check_https_url("http://127.0.0.1:8080/latest.json").is_ok());
+
+        let stable = resolve_manifest_url(UpdateChannel::Stable, None, None);
+        let beta = resolve_manifest_url(UpdateChannel::Beta, None, None);
+        assert!(stable.starts_with("https://github.com/"));
+        assert!(stable.ends_with("/latest.json"));
+        assert!(beta.contains("/download/limo/"));
+        assert_ne!(stable, beta);
+        assert!(!manifest_url_for(UpdateSource::Official, UpdateChannel::Stable).is_empty());
+        assert!(!manifest_url_for(UpdateSource::Github, UpdateChannel::Beta).is_empty());
+
+        let runtime =
+            resolve_manifest_url(UpdateChannel::Beta, Some("https://updates.example.com/custom.json".to_owned()), None);
+        assert_eq!(runtime, "https://updates.example.com/custom.json");
+        let build = resolve_manifest_url(
+            UpdateChannel::Stable,
+            None,
+            Some("https://updates.example.com/built.json".to_owned()),
+        );
+        assert_eq!(build, "https://updates.example.com/built.json");
+        let build_overridden = resolve_manifest_url(
+            UpdateChannel::Stable,
+            Some("https://updates.example.com/runtime.json".to_owned()),
+            Some("https://updates.example.com/built.json".to_owned()),
+        );
+        assert_eq!(build_overridden, "https://updates.example.com/runtime.json");
+    }
+
+    #[test]
+    fn notes_selection_matches_locale_and_falls_back() {
+        let mut notes = BTreeMap::new();
+        let _ = notes.insert("en".to_owned(), "English notes".to_owned());
+        let _ = notes.insert("zh-CN".to_owned(), "中文说明".to_owned());
+        let _ = notes.insert("zh-TW".to_owned(), "繁體說明".to_owned());
+        assert_eq!(select_notes(&notes, "zh-TW"), "繁體說明");
+        assert_eq!(select_notes(&notes, "zh_CN"), "中文说明");
+        assert_eq!(select_notes(&notes, "en-US"), "English notes");
+        assert_eq!(select_notes(&notes, "fr-FR"), "中文说明");
+
+        let mut empty = BTreeMap::new();
+        let _ = empty.insert("en".to_owned(), "  ".to_owned());
+        assert_eq!(select_notes(&empty, "en"), "");
+    }
+
+    #[test]
+    fn check_remote_verifies_signed_manifest_over_local_http() -> Result<(), String> {
+        let (pair, public) = test_keypair()?;
+        let cache = temp_cache_dir("success")?;
+        let manifest_json = br#"{
+            "version": "0.2.0",
+            "published_at": "2026-01-01T00:00:00Z",
+            "notes": {"zh-CN": "\u65b0\u7248\u672c", "en": "New release"},
+            "targets": {
+                "android-arm64": {
+                    "url": "http://127.0.0.1:1/folia-0.2.0-android-arm64.apk",
+                    "sha256": "deadbeef",
+                    "size": 1234
+                }
+            }
+        }"#;
+        let signature = sign_b64(&pair, manifest_json);
+        let mut routes = BTreeMap::new();
+        let _ = routes.insert("/latest.json".to_owned(), (200, manifest_json.to_vec()));
+        let _ = routes.insert("/latest.json.sig".to_owned(), (200, signature.into_bytes()));
+        let (base, server) = spawn_http_server(routes, 2)?;
+        let url = format!("{base}/latest.json");
+        let result = run_check(&url, "0.1.2", "arm64-v8a", "zh-CN", &cache, &public);
+        server.join().map_err(|_| "server thread panicked".to_owned())?;
+        let snapshot = result?.ok_or("expected update available")?;
+        assert_eq!(snapshot.phase, UpdatePhase::Available);
+        assert_eq!(snapshot.version, "0.2.0");
+        assert_eq!(snapshot.target_id, "android-arm64");
+        assert_eq!(snapshot.notes, "新版本");
+        assert_eq!(snapshot.sha256, "deadbeef");
+        assert_eq!(snapshot.total_bytes, 1234);
+        assert_eq!(snapshot.published_at, "2026-01-01T00:00:00Z");
+        assert_eq!(snapshot.url, "http://127.0.0.1:1/folia-0.2.0-android-arm64.apk");
+        let _ = std::fs::remove_dir_all(&cache);
+
+        let cache = temp_cache_dir("uptodate")?;
+        let mut routes = BTreeMap::new();
+        let _ = routes.insert("/latest.json".to_owned(), (200, manifest_json.to_vec()));
+        let _ = routes.insert("/latest.json.sig".to_owned(), (200, sign_b64(&pair, manifest_json).into_bytes()));
+        let (base, server) = spawn_http_server(routes, 2)?;
+        let url = format!("{base}/latest.json");
+        let result = run_check(&url, "0.2.0", "arm64-v8a", "en", &cache, &public);
+        server.join().map_err(|_| "server thread panicked".to_owned())?;
+        assert!(result?.is_none());
+        let _ = std::fs::remove_dir_all(&cache);
+        Ok(())
+    }
+
+    #[test]
+    fn check_remote_reports_signature_and_missing_manifest_errors() -> Result<(), String> {
+        let (pair, public) = test_keypair()?;
+        let cache = temp_cache_dir("errors")?;
+        let manifest_json = br#"{
+            "version": "0.2.0",
+            "targets": {
+                "android-arm64": {
+                    "url": "http://127.0.0.1:1/folia-0.2.0-android-arm64.apk",
+                    "sha256": "deadbeef",
+                    "size": 1234
+                }
+            }
+        }"#;
+
+        let mut routes = BTreeMap::new();
+        let _ = routes.insert("/latest.json".to_owned(), (200, manifest_json.to_vec()));
+        let _ = routes.insert("/latest.json.sig".to_owned(), (200, sign_b64(&pair, b"different payload").into_bytes()));
+        let (base, server) = spawn_http_server(routes, 2)?;
+        let url = format!("{base}/latest.json");
+        let result = run_check(&url, "0.1.2", "arm64-v8a", "en", &cache, &public);
+        server.join().map_err(|_| "server thread panicked".to_owned())?;
+        assert!(result.err().unwrap_or_default().contains("signature"));
+
+        let mut routes = BTreeMap::new();
+        let _ = routes.insert("/latest.json".to_owned(), (200, manifest_json.to_vec()));
+        let (base, server) = spawn_http_server(routes, 2)?;
+        let url = format!("{base}/latest.json");
+        let result = run_check(&url, "0.1.2", "arm64-v8a", "en", &cache, &public);
+        server.join().map_err(|_| "server thread panicked".to_owned())?;
+        assert!(result.err().unwrap_or_default().contains("签名文件缺失"));
+
+        let (base, server) = spawn_http_server(BTreeMap::new(), 2)?;
+        let url = format!("{base}/latest.json");
+        let result = run_check(&url, "0.1.2", "arm64-v8a", "en", &cache, &public);
+        server.join().map_err(|_| "server thread panicked".to_owned())?;
+        assert!(result.err().unwrap_or_default().contains("未找到更新清单"));
+
+        let _ = std::fs::remove_dir_all(&cache);
+        Ok(())
     }
 }

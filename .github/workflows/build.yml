@@ -125,6 +125,18 @@ jobs:
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "Resolved version=$VERSION versionCode=$VERSION_CODE"
 
+      - name: Verify update signing secret
+        if: steps.meta.outputs.should_build == 'true'
+        shell: bash
+        env:
+          FOLIA_UPDATE_SIGNING_KEY: ${{ secrets.FOLIA_UPDATE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${FOLIA_UPDATE_SIGNING_KEY:-}" ]; then
+            echo "::error::FOLIA_UPDATE_SIGNING_KEY secret is required to sign latest.json. Set it to the base64-encoded 32-byte Ed25519 seed (or PKCS#8 DER/PEM) matching PUBLIC_KEY in crates/folia-bridge/src/updater.rs."
+            exit 1
+          fi
+
       - name: Clean up orphaned release tag
         if: steps.meta.outputs.should_build == 'true' && steps.meta.outputs.channel == 'stable'
         shell: bash
@@ -278,6 +290,28 @@ jobs:
           }
           fs.writeFileSync('release-notes.md', `${template.trim()}\n`);
           NODE
+      - name: Generate and sign update manifest
+        shell: bash
+        env:
+          FOLIA_UPDATE_SIGNING_KEY: ${{ secrets.FOLIA_UPDATE_SIGNING_KEY }}
+          RELEASE_VERSION: ${{ needs.validate-release.outputs.version }}
+          RELEASE_TAG: ${{ needs.validate-release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ -z "${FOLIA_UPDATE_SIGNING_KEY:-}" ]; then
+            echo "::error::FOLIA_UPDATE_SIGNING_KEY secret is required to sign latest.json. Set it to the base64-encoded 32-byte Ed25519 seed (or PKCS#8 DER/PEM) matching PUBLIC_KEY in crates/folia-bridge/src/updater.rs."
+            exit 1
+          fi
+          node tools/shared/generateUpdateManifest.cjs \
+            --version "$RELEASE_VERSION" \
+            --tag "$RELEASE_TAG" \
+            --repository "$GITHUB_REPOSITORY" \
+            --artifacts-dir release-artifacts \
+            --notes-file release-notes.md \
+            --output release-artifacts/latest.json
+          node tools/shared/signUpdateManifest.cjs \
+            release-artifacts/latest.json \
+            release-artifacts/latest.json.sig
       - name: Publish GitHub release
         shell: bash
         env:
@@ -287,7 +321,11 @@ jobs:
           RELEASE_VERSION: ${{ needs.validate-release.outputs.version }}
         run: |
           set -euo pipefail
-          mapfile -d '' files < <(find release-artifacts -type f -name '*.apk' -print0)
+          mapfile -d '' files < <(find release-artifacts -type f \( -name '*.apk' -o -name 'latest.json' -o -name 'latest.json.sig' \) -print0)
+          if [[ ${#files[@]} -eq 0 ]]; then
+            echo "::error::No release artifacts found to publish."
+            exit 1
+          fi
           if [[ "$CHANNEL" == "stable" ]]; then
             if gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
               gh release upload "${RELEASE_TAG}" "${files[@]}" --repo "${GITHUB_REPOSITORY}" --clobber
