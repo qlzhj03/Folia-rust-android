@@ -55,6 +55,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import kotlin.time.Duration.Companion.milliseconds
 
 
 internal data class WallItem(
@@ -95,7 +96,7 @@ internal fun HomePage(
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             while (isActive) {
                 value = withContext(Dispatchers.IO) { runCatching { bridge.sessionSnapshot() }.getOrDefault(value) }
-                delay(600)
+                delay(600.milliseconds)
             }
         }
     }
@@ -110,7 +111,7 @@ internal fun HomePage(
                         bridge.homeSnapshot(tab)
                     }.getOrDefault(value)
                 }
-                delay(700)
+                delay(700.milliseconds)
             }
         }
     }

@@ -31,7 +31,7 @@ private const val KEY_LAST_CHECK_SECS = "last_check_secs"
 private const val KEY_SKIPPED_VERSION = "skipped_version"
 private const val AUTO_CHECK_INTERVAL_SECS = 24L * 60L * 60L
 
-internal class UpdateManager(private val appContext: Context, private val bridge: FoliaBridge) {
+internal class UpdateManager(appContext: Context, private val bridge: FoliaBridge) {
     private val prefs = appContext.getSharedPreferences(UPDATE_PREFS, Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 

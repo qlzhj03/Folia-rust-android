@@ -37,6 +37,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import kotlin.system.exitProcess
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import java.io.File
 import java.text.SimpleDateFormat
@@ -80,7 +82,7 @@ internal object CrashReporter {
             if (file != null) {
                 launchCrashScreen(app, file, "JVM 异常 (${throwable.javaClass.simpleName})")
                 Process.killProcess(Process.myPid())
-                System.exit(10)
+                exitProcess(10)
             } else {
                 previous?.uncaughtException(thread, throwable)
             }
@@ -184,7 +186,7 @@ internal object CrashReporter {
                 s.contains("Folia") || s.contains("jni") || s.contains("Thread") ||
                 s.startsWith("/")
         }.take(60)
-        val chosen = if (filtered.isNotEmpty()) filtered else tokens.distinct().take(40)
+        val chosen = filtered.ifEmpty { tokens.distinct().take(40) }
         return chosen.joinToString("\n")
     }
 
@@ -326,7 +328,7 @@ private fun CrashReportScreen(
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) {
         if (copied) {
-            delay(1800L)
+            delay(1800.milliseconds)
             copied = false
         }
     }

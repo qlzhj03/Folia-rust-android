@@ -32,6 +32,7 @@ import com.qlzhj03.folia.spatial.sceneInk
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import java.util.Locale
+import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
 internal fun AboutSettingsSection(
@@ -53,12 +54,12 @@ internal fun AboutSettingsSection(
     LaunchedEffect(interactive, updater.channel) {
         while (isActive) {
             snapshot = updater.snapshot()
-            val delayMs = when (snapshot.phase) {
-                UpdatePhase.DOWNLOADING -> 120L
-                UpdatePhase.CHECKING -> 180L
-                else -> 600L
+            val pollInterval = when (snapshot.phase) {
+                UpdatePhase.DOWNLOADING -> 120.milliseconds
+                UpdatePhase.CHECKING -> 180.milliseconds
+                else -> 600.milliseconds
             }
-            delay(delayMs)
+            delay(pollInterval)
         }
     }
 
@@ -174,7 +175,7 @@ internal fun AdvancedSettingsSection(
     LaunchedEffect(interactive) {
         while (isActive) {
             logStats = updater.diagnosticLogStats()
-            delay(if (logStats.enabled) 500L else 1200L)
+            delay(if (logStats.enabled) 500.milliseconds else 1200.milliseconds)
         }
     }
 

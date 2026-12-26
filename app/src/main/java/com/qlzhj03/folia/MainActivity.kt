@@ -51,6 +51,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import kotlin.time.Duration.Companion.milliseconds
 
 data class Shell(
     val playback: PlaybackSnapshot,
@@ -169,7 +170,7 @@ private fun FoliaScreen(bridge: FoliaBridge, resumeEpoch: Int) {
                     tracks = next.third
                     value = Shell(next.first, next.second, tracks)
                 }
-                delay(250)
+                delay(250.milliseconds)
             }
         }
     }

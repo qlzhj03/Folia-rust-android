@@ -46,6 +46,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
 internal fun LocalScanSheet(
@@ -70,7 +71,7 @@ internal fun LocalScanSheet(
         while (isActive) {
             val next = withContext(Dispatchers.IO) { runCatching { bridge.scanSnapshot() }.getOrDefault(value) }
             value = next
-            delay(if (next.phase == ScanPhase.RUNNING) 120L else 450L)
+            delay(if (next.phase == ScanPhase.RUNNING) 120.milliseconds else 450.milliseconds)
         }
     }
 
@@ -279,7 +280,7 @@ internal fun LocalScanSheet(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            listOf(0 to "不限", 15 to "15 秒", 30 to "30 秒", 60 to "60 秒").forEach { (secs, label) ->
+                            listOf(0 to "不限", 15 to "15 秒", 30 to "30 秒", 60 to "60 秒").forEach { [secs, label] ->
                                 val selected = minDurationSecs == secs
                                 ScanPill(
                                     label = label,

@@ -5,6 +5,9 @@ import android.opengl.GLES30
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.sqrt
 
 
 internal class DailyRhineRenderer @Throws(Exception::class)
@@ -67,7 +70,7 @@ constructor(context:Context?, private val hdrSurface:Boolean) {
     private var targetHdr:Boolean = false
     private var backgroundPacked:Boolean = false
     private var refractionSourceDirty:Boolean = true
-    private val backgroundParameterBits:IntArray = IntArray(BACKGROUND_PARAMETERS!!.size)
+    private val backgroundParameterBits:IntArray = IntArray(BACKGROUND_PARAMETERS.size)
     private val boundTextures:IntArray = IntArray(8)
     private var count:Int = 0
     private var foregroundCount:Int = 0
@@ -129,27 +132,8 @@ constructor(context:Context?, private val hdrSurface:Boolean) {
         }
     }
     init{
-        val vertex = shader(context, GLES30.GL_VERTEX_SHADER, "shaders/daily_rhine.vert")
-        val fragment = shader(context, GLES30.GL_FRAGMENT_SHADER, "shaders/daily_rhine.frag")
-        program = GLES30.glCreateProgram()
-        GLES30.glAttachShader(program, vertex)
-        GLES30.glAttachShader(program, fragment)
-        GLES30.glLinkProgram(program)
-        GLES30.glDeleteShader(vertex)
-        GLES30.glDeleteShader(fragment)
-        val status = IntArray(1)
-        GLES30.glGetProgramiv(program, GLES30.GL_LINK_STATUS, status, 0)
-        if (status[0] == 0) throw IllegalStateException(GLES30.glGetProgramInfoLog(program))
-        val ov = shader(context, GLES30.GL_VERTEX_SHADER, "shaders/daily_rhine.vert")
-        val of = shader(context, GLES30.GL_FRAGMENT_SHADER, "shaders/daily_rhine.frag", "#define RHINE_OPAQUE_PASS\n")
-        opaqueProgram = GLES30.glCreateProgram()
-        GLES30.glAttachShader(opaqueProgram, ov)
-        GLES30.glAttachShader(opaqueProgram, of)
-        GLES30.glLinkProgram(opaqueProgram)
-        GLES30.glDeleteShader(ov)
-        GLES30.glDeleteShader(of)
-        GLES30.glGetProgramiv(opaqueProgram, GLES30.GL_LINK_STATUS, status, 0)
-        if (status[0] == 0) throw IllegalStateException(GLES30.glGetProgramInfoLog(opaqueProgram))
+        program = DailySpatialShaders.linkProgram(context, "shaders/daily_rhine.vert", "shaders/daily_rhine.frag")
+        opaqueProgram = DailySpatialShaders.linkProgram(context, "shaders/daily_rhine.vert", "shaders/daily_rhine.frag", "#define RHINE_OPAQUE_PASS\n")
         opaqueScreen = opaqueLocation("u_screen")
         opaqueProjection = opaqueLocation("u_projection_offset")
         opaqueSurface = opaqueLocation("u_surface")
@@ -160,40 +144,22 @@ constructor(context:Context?, private val hdrSurface:Boolean) {
         opaqueCovers = opaqueLocation("u_covers")
         opaquePreviews = opaqueLocation("u_previews")
         opaqueCoverBlend = opaqueLocation("u_cover_blend[0]")
-        val rv = shader(context, GLES30.GL_VERTEX_SHADER, "shaders/daily_rhine.vert")
-        val rf = shader(context, GLES30.GL_FRAGMENT_SHADER, "shaders/daily_rhine.frag", "#define RHINE_RIM_PASS\n")
-        rimProgram = GLES30.glCreateProgram()
-        GLES30.glAttachShader(rimProgram, rv)
-        GLES30.glAttachShader(rimProgram, rf)
-        GLES30.glLinkProgram(rimProgram)
-        GLES30.glDeleteShader(rv)
-        GLES30.glDeleteShader(rf)
-        GLES30.glGetProgramiv(rimProgram, GLES30.GL_LINK_STATUS, status, 0)
-        if (status[0] == 0) throw IllegalStateException(GLES30.glGetProgramInfoLog(rimProgram))
-        val dv = shader(context, GLES30.GL_VERTEX_SHADER, "shaders/daily_rhine.vert")
-        val df = shader(context, GLES30.GL_FRAGMENT_SHADER, "shaders/daily_rhine.frag", "#define RHINE_DEPTH_PASS\n")
-        depthProgram = GLES30.glCreateProgram()
-        GLES30.glAttachShader(depthProgram, dv)
-        GLES30.glAttachShader(depthProgram, df)
-        GLES30.glLinkProgram(depthProgram)
-        GLES30.glDeleteShader(dv)
-        GLES30.glDeleteShader(df)
-        GLES30.glGetProgramiv(depthProgram, GLES30.GL_LINK_STATUS, status, 0)
-        if (status[0] == 0) throw IllegalStateException(GLES30.glGetProgramInfoLog(depthProgram))
+        rimProgram = DailySpatialShaders.linkProgram(context, "shaders/daily_rhine.vert", "shaders/daily_rhine.frag", "#define RHINE_RIM_PASS\n")
+        depthProgram = DailySpatialShaders.linkProgram(context, "shaders/daily_rhine.vert", "shaders/daily_rhine.frag", "#define RHINE_DEPTH_PASS\n")
         depthScreen = GLES30.glGetUniformLocation(depthProgram, "u_screen")
         depthProjection = GLES30.glGetUniformLocation(depthProgram, "u_projection_offset")
         for (p in intArrayOf(program, rimProgram, opaqueProgram)) AlbumLyricsChip.configure(p)
         mainUniforms = SceneUniforms(program)
         rimUniforms = SceneUniforms(rimProgram)
         activeUniforms = mainUniforms
-        filterProgram = filterProgram(context, "shaders/daily_context_gaussian.frag")
-        downProgram = filterProgram(context, "shaders/daily_context_downsample.frag")
+        filterProgram = DailySpatialShaders.linkProgram(context, "shaders/daily_fullscreen.vert", "shaders/daily_context_gaussian.frag")
+        downProgram = DailySpatialShaders.linkProgram(context, "shaders/daily_fullscreen.vert", "shaders/daily_context_downsample.frag")
         filterImage = GLES30.glGetUniformLocation(filterProgram, "u_image")
         filterStep = GLES30.glGetUniformLocation(filterProgram, "u_step")
         filterKernel = GLES30.glGetUniformLocation(filterProgram, "u_kernel[0]")
         downImage = GLES30.glGetUniformLocation(downProgram, "u_image")
         downTexel = GLES30.glGetUniformLocation(downProgram, "u_texel")
-        backdropProgram = filterProgram(context, "shaders/daily_rhine_backdrop.vert", "shaders/daily_rhine_backdrop.frag")
+        backdropProgram = DailySpatialShaders.linkProgram(context, "shaders/daily_rhine_backdrop.vert", "shaders/daily_rhine_backdrop.frag")
         backdropScreen = GLES30.glGetUniformLocation(backdropProgram, "u_screen")
         backdropOffset = GLES30.glGetUniformLocation(backdropProgram, "u_projection_offset")
         backdropLight = GLES30.glGetUniformLocation(backdropProgram, "u_key_light")
@@ -230,7 +196,7 @@ constructor(context:Context?, private val hdrSurface:Boolean) {
     fun setHdrHeadroom(value:Float) {
         if (hdrHeadroom != value) {
             hdrHeadroom = value
-            hdrReach = Math.sqrt((value).toDouble()).toFloat()
+            hdrReach = sqrt(value.toDouble()).toFloat()
             invalidateRefractionSource()
         }
     }
@@ -283,7 +249,7 @@ constructor(context:Context?, private val hdrSurface:Boolean) {
         // Uniforms can change without changing instances. Pixel uploads, palette,
         // target recreation and warm-up are forced by the owner independently.
         changed = changed or !backgroundPacked
-        for (i in BACKGROUND_PARAMETERS!!.indices)
+        for (i in BACKGROUND_PARAMETERS.indices)
         {
             val bits = frame.getInt((DailySpatialProtocol.RHINE + BACKGROUND_PARAMETERS[i]) * 4)
             val parameterChanged = bits != backgroundParameterBits[i]
@@ -351,7 +317,7 @@ constructor(context:Context?, private val hdrSurface:Boolean) {
         GLES30.glUniform4f(u.policy, frame[26], frame[27], frame[28], frame[30])
     }
     fun background(frame:FloatArray?, density:Float, isDark:Boolean, target:Int, coverTexture:Int, previewTexture:Int, sceneColor:Int, w:Int, h:Int, px:Int, py:Int) {
-        val matte = Math.abs(frame!![DailySpatialProtocol.RHINE + 5] - 1f) < .1f || Math.abs(frame[DailySpatialProtocol.RHINE + 5] - 3f) < .1f
+        val matte = abs(frame!![DailySpatialProtocol.RHINE + 5] - 1f) < .1f || abs(frame[DailySpatialProtocol.RHINE + 5] - 3f) < .1f
         val exterior = frame[DailySpatialProtocol.RHINE + 5] > 1.5f
         targets(w, h, px, py, !matte, hdrSurface && hdrHeadroom > 1f, exterior, sceneColor)
         GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
@@ -573,17 +539,6 @@ constructor(context:Context?, private val hdrSurface:Boolean) {
         GLES30.glDisable(GLES30.GL_CULL_FACE)
         GLES30.glFrontFace(GLES30.GL_CCW)
     }
-    private fun texture(w:Int, h:Int, depth:Boolean):Int {
-        val id = IntArray(1)
-        GLES30.glGenTextures(1, id, 0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id[0])
-        GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, 1, if (depth) GLES30.GL_DEPTH_COMPONENT24 else (if (targetHdr) GLES30.GL_RGBA16F else GLES30.GL_RGBA8), w, h)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, if (depth) GLES30.GL_NEAREST else GLES30.GL_LINEAR)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, if (depth) GLES30.GL_NEAREST else GLES30.GL_LINEAR)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
-        return id[0]
-    }
     // Texture names can be recycled after deletion while an old attachment keeps
     // the previous object alive. The owner invalidates even when the new ID matches.
     fun invalidateSceneAttachment() {
@@ -638,8 +593,8 @@ constructor(context:Context?, private val hdrSurface:Boolean) {
             return
         }
         invalidateRefractionSource()
-        opaqueColor = if (exterior) 0 else texture(textureWidth, textureHeight, false)
-        opaqueDepth = texture(textureWidth, textureHeight, true)
+        opaqueColor = if (exterior) 0 else DailySpatialShaders.texture(textureWidth, textureHeight, false, targetHdr)
+        opaqueDepth = DailySpatialShaders.texture(textureWidth, textureHeight, true, targetHdr)
         val id = IntArray(1)
         GLES30.glGenFramebuffers(1, id, 0)
         opaqueFbo = id[0]
@@ -648,11 +603,11 @@ constructor(context:Context?, private val hdrSurface:Boolean) {
         GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, if (exterior) sceneColor else opaqueColor, 0)
         GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_DEPTH_ATTACHMENT, GLES30.GL_TEXTURE_2D, opaqueDepth, 0)
         if (GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) != GLES30.GL_FRAMEBUFFER_COMPLETE) throw IllegalStateException("Rhine refraction target incomplete")
-        frostWidth = Math.max(1, (textureWidth + 1) / 2)
-        frostHeight = Math.max(1, (textureHeight + 1) / 2)
+        frostWidth = max(1, (textureWidth + 1) / 2)
+        frostHeight = max(1, (textureHeight + 1) / 2)
         GLES30.glGenFramebuffers(2, frostFbos, 0)
         for (i in 0..1) {
-            frostTextures[i] = texture(frostWidth, frostHeight, false)
+            frostTextures[i] = DailySpatialShaders.texture(frostWidth, frostHeight, false, targetHdr)
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, frostFbos[i])
             GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, frostTextures[i], 0)
             if (GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) != GLES30.GL_FRAMEBUFFER_COMPLETE) throw IllegalStateException("Glass filter target incomplete")
@@ -661,40 +616,10 @@ constructor(context:Context?, private val hdrSurface:Boolean) {
     }
 
     companion object {
-        private val SLOTS:Int = DailySpatialProtocol.SLOTS
-        private val INSTANCE:Int = 52
-        private val MESH_FLOATS:Int = 7776
-        private val BACKGROUND_PARAMETERS:IntArray? = intArrayOf(5, 6, 8, 9, 10, 11, 13, 14)
-        @Throws(Exception::class)
-        private fun shader(context:Context?, kind:Int, path:String?, defines:String? = ""):Int {
-            val source = DailySpatialShaders.load(context, path, defines)
-            val shader = GLES30.glCreateShader(kind)
-            GLES30.glShaderSource(shader, source)
-            GLES30.glCompileShader(shader)
-            val ok = IntArray(1)
-            GLES30.glGetShaderiv(shader, GLES30.GL_COMPILE_STATUS, ok, 0)
-            if (ok[0] == 0) throw IllegalStateException(GLES30.glGetShaderInfoLog(shader))
-            return shader
-        }
-        @Throws(Exception::class)
-        private fun filterProgram(context:Context?, fragment:String?):Int {
-            return filterProgram(context, "shaders/daily_fullscreen.vert", fragment)
-        }
-        @Throws(Exception::class)
-        private fun filterProgram(context:Context?, vertex:String?, fragment:String?):Int {
-            val v = shader(context, GLES30.GL_VERTEX_SHADER, vertex)
-            val f = shader(context, GLES30.GL_FRAGMENT_SHADER, fragment)
-            val p = GLES30.glCreateProgram()
-            GLES30.glAttachShader(p, v)
-            GLES30.glAttachShader(p, f)
-            GLES30.glLinkProgram(p)
-            GLES30.glDeleteShader(v)
-            GLES30.glDeleteShader(f)
-            val ok = IntArray(1)
-            GLES30.glGetProgramiv(p, GLES30.GL_LINK_STATUS, ok, 0)
-            if (ok[0] == 0) throw IllegalStateException(GLES30.glGetProgramInfoLog(p))
-            return p
-        }
+        private const val SLOTS:Int = DailySpatialProtocol.SLOTS
+        private const val INSTANCE:Int = 52
+        private const val MESH_FLOATS:Int = 7776
+        private val BACKGROUND_PARAMETERS:IntArray = intArrayOf(5, 6, 8, 9, 10, 11, 13, 14)
         private fun vao(vao:Int, mesh:Int, indices:Int, instances:Int) {
             GLES30.glBindVertexArray(vao)
             GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, indices)
@@ -715,7 +640,7 @@ constructor(context:Context?, private val hdrSurface:Boolean) {
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, buffer)
             floats!!.position(0)
             floats.limit(count * INSTANCE)
-            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, Math.max(INSTANCE, count * INSTANCE) * 4, null, GLES30.GL_STREAM_DRAW)
+            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, max(INSTANCE, count * INSTANCE) * 4, null, GLES30.GL_STREAM_DRAW)
             if (count > 0) GLES30.glBufferSubData(GLES30.GL_ARRAY_BUFFER, 0, count * INSTANCE * 4, floats)
             floats.clear()
         }
