@@ -168,6 +168,18 @@ fn ticker_line(line: &folia_core::Line) -> MonetTickerLine {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct PresentedFrame {
+    token: u64,
+    lyrics: usize,
+    time_bits: u64,
+    width: u32,
+    height: u32,
+    scale_bits: u32,
+    dark: bool,
+    nebbia: bool,
+}
+
 struct Poster {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
@@ -190,7 +202,7 @@ struct Poster {
     pending_offset: Option<f32>,
     mobile_insets: [f32; 4],
     retry_cover: Option<Instant>,
-    presented: Option<(u64, usize, u64, u32, u32, u32, bool, bool)>,
+    presented: Option<PresentedFrame>,
     events: Vec<(Event, Point)>,
 }
 thread_local! {
@@ -290,16 +302,16 @@ impl Poster {
         let playing = input.clock.as_ref().is_some_and(folia_player::PlaybackClock::is_playing);
         let physical = viewport.physical_size();
         let is_nebbia = self.style == Style::Nebbia;
-        let key = (
-            input.token,
-            Arc::as_ptr(lyrics) as usize,
-            time.to_bits(),
-            physical.width,
-            physical.height,
-            viewport.scale_factor().to_bits(),
+        let key = PresentedFrame {
+            token: input.token,
+            lyrics: Arc::as_ptr(lyrics) as usize,
+            time_bits: time.to_bits(),
+            width: physical.width,
+            height: physical.height,
+            scale_bits: viewport.scale_factor().to_bits(),
             dark,
-            is_nebbia,
-        );
+            nebbia: is_nebbia,
+        };
         let status = if lyrics.lines.is_empty() { 2 } else { 1 };
         if is_nebbia {
             self.events.clear();
