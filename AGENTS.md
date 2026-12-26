@@ -33,6 +33,15 @@ Folia 的 Android 移植：Kotlin/Compose 界面 + Android Media3 外壳，业�
   cargo ndk -t arm64-v8a --platform 26 clippy -p folia-bridge -- -D warnings
   ```
 
+## 发布与 Git 规范
+
+发布流程参照上游 Folia 的通道模式，实现见 `.github/workflows/build.yml`、`.github/release-draft-template.md`、`.github/release-candidate-template.md` 和 `tools/shared/foliaReleaseMetadata.cjs`：
+
+- 版本单一来源：根目录 `folia-release` 单行为 `A.B.C`；`app/build.gradle.kts` 直接读取它推导默认 `versionName` 与 `versionCode`，不要在多处硬编码版本。
+- **正式版提交规范（硬性）**：在 `main` 上发布正式版时，提交信息必须**完整且严格**为 `release: vA.B.C`，并在同一提交中把 `folia-release` 改为 `A.B.C`。`build.yml` 会校验两者一致且版本高于已公开正式版；通过后构建两个 ABI 并创建草稿 Release，由维护者在 GitHub 手动公开。不要用其他提交信息修改 `folia-release`，也不要用普通发布提交代替此约定。
+- 预发布（Limo）：每日定时或手动运行 Build（`channel=prerelease`，`version` 形如 `A.B.C-beta.N`），更新滚动预发布 Release；不需要发版提交，也无需预先手动打 tag（工作流建 Release 时会创建对应 tag）。
+- 产物命名：`folia-android-<架构>-<版本号>.apk`（架构为 `arm64` 或 `x86_64`）。修改命名或版本推导规则时，需同步更新发布模板、README 与 `tools/shared/foliaReleaseMetadata.cjs`。
+
 ## 仓库结构与注意事项
 
 - `crates/`：工作区成员为 `crates/*`，edition 2024，工具链锁定 1.100.1（`rustfmt.toml` 最大行宽 120）。
