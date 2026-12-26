@@ -5,8 +5,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import com.qlzhj03.folia.bridge.CoverAsk
 import com.qlzhj03.folia.bridge.CoverLookup
 import com.qlzhj03.folia.bridge.FoliaBridge
@@ -21,7 +19,7 @@ import kotlinx.coroutines.withContext
 
 @Composable
 internal fun FoliaSpatialWall(bridge: FoliaBridge,items: List<WallItem>,shell: Shell,
-    onOpen: (WallItem)->Unit,onPlayTracks: (List<LibraryTrack>, Int)->Unit,onToggle: ()->Unit,action: (() -> Unit)->Unit,bottomInset: Dp = 0.dp,onFramePresented: () -> Unit = {},onCollectionVisible: (Boolean) -> Unit = {},
+    onOpen: (WallItem)->Unit,onPlayTracks: (List<LibraryTrack>, Int)->Unit,onToggle: ()->Unit,action: (() -> Unit)->Unit,onFramePresented: () -> Unit = {},onCollectionVisible: (Boolean) -> Unit = {},
     savedCollectionKey: String? = null,savedCollectionStyle: Int = 2,onCollectionStateChanged: (String?, Int) -> Unit = { _, _ -> }) {
     val context=LocalContext.current
     val store=remember { context.getSharedPreferences("spatial-map",0) }
@@ -126,7 +124,6 @@ internal fun FoliaSpatialWall(bridge: FoliaBridge,items: List<WallItem>,shell: S
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().frostSource(homeFrost)) {
             SpatialMap(
-                bottomInset=bottomInset,
                 onFramePresented={ homeFrost.sourceFramePresented(); onFramePresented() },
                 items=spatialItems,
                 dark=dark,playingKey=playingKey,playing=shell.playback.state==TransportState.PLAYING,
@@ -139,7 +136,7 @@ internal fun FoliaSpatialWall(bridge: FoliaBridge,items: List<WallItem>,shell: S
                 openCollectionRequest=openCollectionRequest,
                 onPreload={ item -> lookup.value[item.key]?.let {collections.request(it.key,it.title,it.url)} },
                 collectionContent={ item, style, interactive, active, expanded ->
-                    CollectionDetail(bridge,collections,item,style,interactive,active,expanded,shell,bottomInset,lookup.value[item.key]?.url.orEmpty(),
+                    CollectionDetail(bridge,collections,item,style,interactive,active,expanded,shell,lookup.value[item.key]?.url.orEmpty(),
                         onFramePresented,onPlayTracks,onToggle,action)
                 },
                 albumContent={ key ->

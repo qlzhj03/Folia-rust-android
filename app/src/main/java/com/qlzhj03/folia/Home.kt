@@ -35,7 +35,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.Color
 import com.qlzhj03.folia.spatial.SceneLabel
 import androidx.compose.ui.res.stringResource
@@ -124,8 +123,6 @@ internal fun HomePage(
     val pageCovered by remember { derivedStateOf { playerProgress.floatValue > .001f } }
     val bottomSafe=WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
     val playerInset = playerFootprint + bottomSafe
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    var controlsInset by remember { mutableStateOf(0.dp) }
     var savedCollectionKey by rememberSaveable { mutableStateOf<String?>(null) }
     var savedCollectionStyle by rememberSaveable { mutableIntStateOf(2) }
     androidx.compose.runtime.LaunchedEffect(tab, session.provider) {
@@ -166,7 +163,7 @@ internal fun HomePage(
                             }
                             FoliaSpatialWall(
                                 bridge, items, shell, { openTile.value(it) }, onPlay, onToggle, action,
-                                playerInset + controlsInset, frost::sourceFramePresented,
+                                frost::sourceFramePresented,
                                 savedCollectionKey = savedCollectionKey,
                                 savedCollectionStyle = savedCollectionStyle,
                                 onCollectionStateChanged = { key, style ->
@@ -175,7 +172,7 @@ internal fun HomePage(
                                 },
                             )
                         }
-                        if (LocalCornerNavigation.current?.insideAlbum != true && message != null) Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(bottom = playerInset).avoidPlayer().onSizeChanged { controlsInset = with(density) { it.height.toDp() } }) {
+                        if (LocalCornerNavigation.current?.insideAlbum != true && message != null) Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(bottom = playerInset).avoidPlayer()) {
                             Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
                         }
                     }
