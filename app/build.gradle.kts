@@ -85,6 +85,29 @@ val libclangPath: String? = localProperties.getProperty("rust.libclang")
     ?: providers.environmentVariable("LIBCLANG_PATH").orNull
     ?: ndkLibclang?.absolutePath
 
+// Optional compiler cache. Enabled automatically when sccache is on PATH or in ~/.cargo/bin,
+// or explicitly via rust.sccache / rust.sccache.dir in local.properties.
+val sccacheName: String = if (hostOs.startsWith("windows")) "sccache.exe" else "sccache"
+val sccachePath: String? = localProperties.getProperty("rust.sccache")?.takeIf { it.isNotBlank() }
+    ?: (configuredPath.split(File.pathSeparator).filter(String::isNotBlank).map { File(it, sccacheName) } + File(cargoBin, sccacheName))
+        .firstOrNull { it.isFile }?.absolutePath
+val rustCacheEnvironment: Map<String, String> = if (sccachePath == null) {
+    emptyMap()
+} else {
+    mapOf(
+        "RUSTC_WRAPPER" to sccachePath,
+        "SCCACHE_DIR" to (localProperties.getProperty("rust.sccache.dir")?.takeIf { it.isNotBlank() }
+            ?: File(System.getProperty("user.home"), ".cache/sccache").absolutePath),
+    )
+}
+// Everything Cargo reads that affects the bridge output; Gradle can then skip cargo when unchanged.
+val rustInputs = rootProject.files(
+    rootProject.file("Cargo.toml"),
+    rootProject.file("Cargo.lock"),
+    rootProject.file("rust-toolchain.toml"),
+    rootProject.fileTree("crates"),
+)
+
 val abiToRustTarget: Map<String, String> = mapOf(
     "arm64-v8a" to "aarch64-linux-android",
     "x86_64" to "x86_64-linux-android",
@@ -257,13 +280,21 @@ androidComponents.onVariants { variant ->
         environment("BINDGEN_EXTRA_CLANG_ARGS_$rustTarget", bindgenClangArgs)
         libclangPath?.let { environment("LIBCLANG_PATH", it) }
         environment("CARGO_TARGET_DIR", rootProject.layout.projectDirectory.dir("target").asFile.absolutePath)
+        rustCacheEnvironment.forEach { (name, value) -> environment(name, value) }
         val command = mutableListOf(cargoExecutable, "ndk", "-t", targetAbi, "--platform", minimumSdk.toString(), "build", "--locked", "-p", "folia-bridge", "--lib")
         if (release) {
             command += "--release"
         }
         commandLine(command)
+        inputs.files(rustInputs)
+        inputs.property("abi", targetAbi)
+        inputs.property("profile", profile)
+        inputs.property("minSdk", minimumSdk)
+        inputs.property("bindgenClangArgs", bindgenClangArgs)
+        inputs.property("cargoExecutable", cargoExecutable)
+        inputs.property("libclangPath", libclangPath ?: "")
+        inputs.property("sccache", sccachePath ?: "")
         outputs.file(rustSo)
-        outputs.upToDateWhen { false }
     }
     val stageRust = tasks.register<StageNative>("stageRustBridge$cap") {
         dependsOn(buildRust)
@@ -280,6 +311,7 @@ androidComponents.onVariants { variant ->
         workingDir(rootProject.projectDir)
         environment("PATH", rustPath)
         environment("CARGO_TARGET_DIR", rootProject.layout.projectDirectory.dir("target").asFile.absolutePath)
+        rustCacheEnvironment.forEach { (name, value) -> environment(name, value) }
         commandLine(
             cargoExecutable, "run", "--locked", "-p", "folia-bindgen", "--",
             "generate", "--library", rustSo.asFile.absolutePath, "--language", "kotlin", "--out-dir", bindings.get().asFile.absolutePath, "--no-format",
@@ -287,6 +319,7 @@ androidComponents.onVariants { variant ->
         inputs.file(rustSo)
         inputs.file(rootProject.file("crates/folia-bridge/uniffi.toml"))
         inputs.file(rootProject.file("Cargo.lock"))
+        inputs.file(rootProject.file("Cargo.toml"))
         inputs.file(rootProject.file("crates/folia-bindgen/src/main.rs"))
         outputDirectory.set(bindings)
         doFirst {
