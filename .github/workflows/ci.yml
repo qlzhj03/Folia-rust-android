@@ -4,11 +4,18 @@ name: CI
 on:
   push:
     branches: [main, 'test-*']
+    # Release commits only bump folia-release and are handled by the Build workflow.
+    paths-ignore:
+      - folia-release
   pull_request:
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
+
+# CI only validates; it must never be able to modify releases published by the Build workflow.
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
