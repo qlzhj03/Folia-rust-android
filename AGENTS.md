@@ -18,13 +18,15 @@ Folia 的 Android 移植：Kotlin/Compose 界面 + Android Media3 外壳，业�
   cargo clippy --workspace --all-targets -- -D warnings
   ```
   在 Debian/Ubuntu 上需先安装 `pkg-config libasound2-dev`。
-- Android release APK：`./gradlew assembleRelease`（默认 ABI 为 `arm64-v8a`；可用 `-Pfolia.abi=x86_64` 等指定其他 ABI）。需要 JDK 25、Rust 1.100.1（含 Android stdlib）、cargo-ndk 4.1.2、NDK 30.0.16248370、SDK 37.2，以及在 `local.properties` 中配置 `sdk.dir` 或设置 `ANDROID_HOME`。
+- ABI 仅支持 64 位 `arm64-v8a` 和 `x86_64`（不支持 `armeabi-v7a` / `x86`）。优先级：`-Pfolia.abi=...` > `local.properties` 的 `folia.abi` > 默认 `arm64-v8a`。
+- Android release APK：`./gradlew assembleRelease`（打真机包可显式加 `-Pfolia.abi=arm64-v8a`）。需要 JDK 25、Rust 1.100.1（含 Android stdlib）、cargo-ndk 4.1.2、NDK 30.0.16248370、SDK 37.2，以及在 `local.properties` 中配置 `sdk.dir` 或设置 `ANDROID_HOME`。
+- Waydroid 日常调试（x86_64 Linux）：运行 `./tools/dev-waydroid.sh`（自动连接 adb、编译 x86_64 debug 并仅安装到 Waydroid；`--launch` 启动、`--logcat` 跟日志）。容器无 IP 时提示重启 Waydroid 会话，不要改用 arm64 包走转译。
 - Gradle 构建会自动执行：
   1. 运行 `cargo ndk -t <abi> --platform 26 build --locked -p folia-bridge --lib`（release/debug 与构建类型对应），
   2. 将 `libfolia_bridge.so` 复制并 strip 后放入 APK（Cargo 输出保持未 strip，供 UniFFI 读取元数据），
   3. 运行 `cargo run --locked -p folia-bindgen -- generate ...`，生成包名为 `com.qlzhj03.folia.bridge` 的 Kotlin 绑定。
   不要手改生成的绑定。构建使用 `--locked`；如需更新依赖请有意更新 `Cargo.lock`。
-- Release 签名从 Gradle 属性、环境变量或 `local.properties` 读取 `RELEASE_STORE_FILE`、`RELEASE_STORE_PASSWORD`、`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD`；缺省会静默回退到 debug 签名。版本覆盖：`-Pfolia.versionName=... -Pfolia.versionCode=...`。
+- Release 签名从 Gradle 属性、环境变量或 `local.properties` 读取 `RELEASE_STORE_FILE`、`RELEASE_STORE_PASSWORD`、`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD`（兼容小写 `storeFile` 等）；**禁止回退 debug 签名**，缺配置时 `verifyReleaseSigning` 会在 Rust release 编译前报错。CI `build.yml` 要求 `ANDROID_KEYSTORE_BASE64` 和签名密码 Secrets 齐全。版本覆盖：`-Pfolia.versionName=... -Pfolia.versionCode=...`。
 - 如果所选 NDK 未自带 libclang，需要设置 `LIBCLANG_PATH` 或 `rust.libclang`。
 - Android bridge clippy（CI 命令，在仓库根目录运行）：
   ```bash

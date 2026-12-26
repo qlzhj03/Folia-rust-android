@@ -238,9 +238,7 @@ pub fn parse_manifest(payload: &[u8]) -> Result<Manifest, String> {
 pub fn target_id_for_abi(abi: &str) -> &'static str {
     match abi.trim().to_ascii_lowercase().as_str() {
         "arm64-v8a" | "android-arm64" | "aarch64" => "android-arm64",
-        "armeabi-v7a" | "android-armv7" | "armv7" => "android-armv7",
         "x86_64" | "android-x86_64" | "amd64" => "android-x86_64",
-        "x86" | "android-x86" => "android-x86",
         _ => "android-universal",
     }
 }

@@ -70,11 +70,11 @@ cargo ndk -t arm64-v8a --platform 26 clippy -p folia-bridge -- -D warnings
 需要验证 APK 集成（UniFFI 绑定生成、打包、JNI 链接）时运行（JDK 25、SDK `37.2`，`local.properties` 配 `sdk.dir` 或设置 `ANDROID_HOME`）：
 
 ```bash
-./gradlew assembleRelease                       # 默认 arm64-v8a
-./gradlew assembleRelease -Pfolia.abi=x86_64    # 指定其他 ABI
+./gradlew assembleRelease -Pfolia.abi=arm64-v8a  # 真机 release（arm64-v8a）
+./gradlew assembleDebug -Pfolia.abi=x86_64      # Waydroid x86_64 debug（或 ./tools/dev-waydroid.sh 一键连接安装）
 ```
 
-Release 签名缺省会静默回退到 debug 签名；不要把回退签名误判为发布签名配置错误。版本覆盖参数：`-Pfolia.versionName=... -Pfolia.versionCode=...`。
+仅支持 `arm64-v8a` 与 `x86_64`。`assembleRelease` 必须配置完整 release 签名（`RELEASE_*`），缺配置时 `verifyReleaseSigning` 直接失败，绝不回退 debug 签名。版本覆盖参数：`-Pfolia.versionName=... -Pfolia.versionCode=...`。
 
 改动 crate 局部逻辑时，补充运行对应测试，例如：
 

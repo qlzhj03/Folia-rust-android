@@ -10,8 +10,13 @@
 # Optional libclang directory. Otherwise use LIBCLANG_PATH, then the selected NDK.
 # rust.libclang=C:/Program Files/LLVM/bin
 
-# Optional release signing. Supply all four values to use a release keystore.
-# Paths are relative to the repository root or absolute.
+# Optional build ABI: arm64-v8a (default, phones) or x86_64 (Waydroid / x86_64 emulator).
+# 32-bit ABIs (armeabi-v7a, x86) are not supported. -Pfolia.abi=... overrides this file.
+# folia.abi=x86_64
+
+# Release signing is required for assembleRelease (no silent debug-key fallback).
+# Supply all four values. Paths are relative to the repository root or absolute.
+# Generate a keystore with: keytool -genkeypair -v -keystore key/folia-rust.jks -alias folia-rust -keyalg RSA -keysize 4096 -validity 10000
 # RELEASE_STORE_FILE=key/folia-rust.jks
 # RELEASE_STORE_PASSWORD=
 # RELEASE_KEY_ALIAS=folia-rust

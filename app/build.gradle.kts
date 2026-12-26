@@ -87,9 +87,7 @@ val libclangPath = localProperties.getProperty("rust.libclang")
 
 val abiToRustTarget = mapOf(
     "arm64-v8a" to "aarch64-linux-android",
-    "armeabi-v7a" to "armv7-linux-androideabi",
     "x86_64" to "x86_64-linux-android",
-    "x86" to "i686-linux-android",
 )
 val targetAbi = (
     providers.gradleProperty("folia.abi").orNull
@@ -101,20 +99,13 @@ val rustTarget = abiToRustTarget[targetAbi]
 // NDK 30 rejects unversioned clang targets in its headers, but bindgen derives one from the
 // Rust triple. The hyphenated variable is bindgen's documented form and takes precedence over
 // the underscore variant that cargo-ndk exports.
-val clangTarget = when (targetAbi) {
-    "arm64-v8a" -> "aarch64-linux-android"
-    "armeabi-v7a" -> "armv7a-linux-androideabi"
-    "x86_64" -> "x86_64-linux-android"
-    "x86" -> "i686-linux-android"
-    else -> error("Unsupported folia.abi '$targetAbi'")
-}
-val sysrootTarget = if (targetAbi == "armeabi-v7a") "arm-linux-androideabi" else rustTarget
 val bindgenClangArgs = listOf(
-    "--target=$clangTarget$minimumSdk",
+    "--target=$rustTarget$minimumSdk",
     "--sysroot=${File(ndkToolchain, "sysroot").absolutePath}",
-    "-I${File(ndkToolchain, "sysroot/usr/include/$sysrootTarget").absolutePath}",
+    "-I${File(ndkToolchain, "sysroot/usr/include/$rustTarget").absolutePath}",
 ).joinToString(" ")
-val excludedAbis = (abiToRustTarget.keys - targetAbi) + "armeabi"
+// Third-party AARs may still bundle 32-bit .so files; never package them alongside our 64-bit libs.
+val excludedAbis = (abiToRustTarget.keys - targetAbi) + setOf("armeabi", "armeabi-v7a", "x86")
 val configuredVersionName = providers.gradleProperty("folia.versionName").orNull
     ?.trim()?.takeIf { it.isNotEmpty() } ?: "0.1.2-beta.5"
 val configuredVersionCode = providers.gradleProperty("folia.versionCode").orNull
@@ -163,6 +154,17 @@ fun releaseProperty(name: String, alternate: String): String? {
         ?: localProperties.getProperty(alternate)
 }
 
+val storePath = releaseProperty("RELEASE_STORE_FILE", "storeFile")
+val storePassword = releaseProperty("RELEASE_STORE_PASSWORD", "storePassword")
+val keyAliasName = releaseProperty("RELEASE_KEY_ALIAS", "keyAlias")
+val keyPasswordValue = releaseProperty("RELEASE_KEY_PASSWORD", "keyPassword")
+val releaseStore = storePath?.takeIf { it.isNotBlank() }?.let { path ->
+    val file = File(path)
+    if (file.isAbsolute) file else rootProject.file(path)
+}
+val hasReleaseSigning = releaseStore?.isFile == true &&
+    !storePassword.isNullOrBlank() && !keyAliasName.isNullOrBlank() && !keyPasswordValue.isNullOrBlank()
+
 android {
     namespace = "com.qlzhj03.folia"
     compileSdk = libs.versions.compileSdk.get().toInt()
@@ -177,16 +179,8 @@ android {
         versionName = configuredVersionName
         ndk { abiFilters += targetAbi }
     }
-    val storePath = releaseProperty("RELEASE_STORE_FILE", "storeFile")
-    val storePassword = releaseProperty("RELEASE_STORE_PASSWORD", "storePassword")
-    val keyAliasName = releaseProperty("RELEASE_KEY_ALIAS", "keyAlias")
-    val keyPasswordValue = releaseProperty("RELEASE_KEY_PASSWORD", "keyPassword")
-    val releaseStore = storePath?.let { path ->
-        val file = File(path)
-        if (file.isAbsolute) file else rootProject.file(path)
-    }
     signingConfigs {
-        if (releaseStore != null && releaseStore.isFile && storePassword != null && keyAliasName != null && keyPasswordValue != null) {
+        if (hasReleaseSigning) {
             create("release") {
                 storeFile = releaseStore
                 this.storePassword = storePassword
@@ -200,7 +194,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
         }
     }
     packaging {
@@ -218,12 +212,31 @@ android {
     }
 }
 
+val verifyReleaseSigning = tasks.register("verifyReleaseSigning") {
+    group = "verification"
+    description = "Fails release builds early when no complete release keystore is configured."
+    val ready = hasReleaseSigning
+    doLast {
+        if (!ready) {
+            throw GradleException(
+                "Release builds require a complete signing configuration; refusing to fall back to debug signing. " +
+                    "Set RELEASE_STORE_FILE, RELEASE_STORE_PASSWORD, RELEASE_KEY_ALIAS and RELEASE_KEY_PASSWORD " +
+                    "(or storeFile/storePassword/keyAlias/keyPassword) in local.properties, via -P properties or environment variables."
+            )
+        }
+    }
+}
+
+tasks.matching { it.name == "preReleaseBuild" || it.name.startsWith("packageRelease") || it.name.startsWith("assembleRelease") }
+    .configureEach { dependsOn(verifyReleaseSigning) }
+
 androidComponents.onVariants { variant ->
     val release = variant.buildType == "release"
     val profile = if (release) "release" else "debug"
     val cap = variant.name.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
     val rustSo = rootProject.layout.projectDirectory.file("target/$rustTarget/$profile/libfolia_bridge.so")
     val buildRust = tasks.register<Exec>("buildRustBridge$cap") {
+        if (release) dependsOn(verifyReleaseSigning)
         group = "build"
         description = "Build the $targetAbi Android Rust bridge ($profile)"
         workingDir(rootProject.projectDir)

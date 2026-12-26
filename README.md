@@ -28,7 +28,7 @@ Folia-rust-android 是 Folia 的手机原生实现：页面按竖屏与单手操
 | 歌词渲染 | TextureView + wgpu 27 / iced 子 crate / WGSL，原生 Canvas / Skia 文字 |
 | 核心 | Rust 1.100.1 |
 | 构建 | Gradle 9.9.3 + AGP 9.5.3，JDK 25，cargo-ndk 4.1.2，NDK 30.0.16248370 |
-| 系统版本 | minSdk 26（Android 8.0）/ targetSdk 37 / compileSdk 37.2，支持 `arm64-v8a` / `armeabi-v7a` / `x86_64` / `x86` |
+| 系统版本 | minSdk 26（Android 8.0）/ targetSdk 37 / compileSdk 37.2，仅支持 64 位 `arm64-v8a` / `x86_64` |
 
 ## 文档
 
@@ -40,13 +40,69 @@ Folia-rust-android 是 Folia 的手机原生实现：页面按竖屏与单手操
 
 参考[配置模板](local.properties.example)填写 `local.properties` 中的 SDK 路径和签名信息；Android Studio 的 Gradle JDK 选择 25。
 
-在仓库根目录编译 release APK（默认 `arm64-v8a`，可用 `-Pfolia.abi=<abi>` 指定其他架构）：
+### ABI 选择
+
+仅支持 64 位 ABI：`arm64-v8a`（真机，默认）和 `x86_64`（Waydroid / x86_64 模拟器）。支持以下优先级指定（从高到低）：
+
+1. 命令行：`-Pfolia.abi=arm64-v8a` 或 `-Pfolia.abi=x86_64`
+2. `local.properties` 中的 `folia.abi=...`（适合在 x86_64 电脑上固定写 `x86_64`，打真机包时用 `-Pfolia.abi=arm64-v8a` 覆盖）
+3. 都未指定时默认 `arm64-v8a`
+
+`rust-toolchain.toml` 已声明这两个 Android target，rustup 会自动补齐对应的 std。
+
+### Release 签名（不回退 debug 签名）
+
+`assembleRelease` 必须配置完整签名，缺失时会在 Rust 编译前直接报错，避免混入 debug 签名导致覆盖安装失败、Android Keystore 数据丢失或应用内更新签名校验失败。可本地生成一个长期保存的测试/发布 keystore：
 
 ```bash
-./gradlew assembleRelease
+mkdir -p key
+keytool -genkeypair -v -keystore key/folia-rust.jks -alias folia-rust -keyalg RSA -keysize 4096 -validity 10000
 ```
 
-Windows 使用 `.\gradlew.bat assembleRelease`；调试构建将任务改为 `assembleDebug`。
+然后在 `local.properties` 填入 `RELEASE_STORE_FILE=key/folia-rust.jks`、`RELEASE_STORE_PASSWORD`、`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD`。CI 发布通过 Secrets（`ANDROID_KEYSTORE_BASE64` 及三个密码变量）注入，缺失时构建直接失败。
+
+### 日常开发：Waydroid x86_64 debug（Arch Linux）
+
+推荐日常开发在 Waydroid 中跑原生 `x86_64` debug 包（不要让 Waydroid 通过转译跑 arm64 包），发布前再用 arm64 release 包上真机验收：
+
+```bash
+# 1. 宿主机快速预检（纯 Rust 逻辑改动优先跑这个）
+cargo test -p folia-bridge
+cargo clippy --workspace --all-targets -- -D warnings
+
+# 2. 自动连接 Waydroid、编译 x86_64 debug 并只安装到 Waydroid（不影响已连接的真机）
+./tools/dev-waydroid.sh
+
+# 安装后启动应用，或同时跟随 logcat
+./tools/dev-waydroid.sh --launch
+./tools/dev-waydroid.sh --launch --logcat
+```
+
+脚本优先使用 Waydroid 1.6+ 自带的 `waydroid adb connect`，失败时回退扫描 `waydroid0` 桥接网段并 `adb connect <ip>:5555`，再通过 `adb -s <serial> install -r` 精准安装。
+
+若 `waydroid status` 长期显示 `IP address: UNKNOWN` 或容器内能发 DHCP 却拿不到地址，先检查宿主机防火墙：若启用了 **UFW**，其默认 `INPUT`/`FORWARD` DROP 会拦截 `waydroid0` 的 DHCP（67 端口）与转发上网流量（`waydroid-net` 的 nftables accept 无法覆盖 UFW 链）。执行以下持久化放行规则即可：
+
+```bash
+sudo ufw allow in on waydroid0
+sudo ufw route allow from 192.168.240.0/24
+sudo ufw route allow to 192.168.240.0/24
+```
+
+若 `adb connect` 提示未授权（`unauthorized`）且容器内未弹出授权框，可将宿主机 `~/.android/adbkey.pub` 追加到容器 `/data/misc/adb/adb_keys`（权限 `0660`、属主 `1000:2000`）。
+
+### 真机 Release 验收
+
+真机验收应使用与发布一致的 `arm64-v8a` release 包（含 LTO、R8、资源压缩与 `panic = "abort"`），重点验证 Waydroid 无法覆盖的部分：
+
+- 音频 HAL、后台播放与 Doze 限制、音频焦点、蓝牙延迟与 MediaSession 锁屏控制
+- 真机 GPU 驱动渲染（wgpu / Vulkan / GLES）、高刷屏帧率、刘海屏 insets 与软键盘
+- 与发布版一致的签名覆盖安装及应用内更新
+
+```bash
+./gradlew assembleRelease -Pfolia.abi=arm64-v8a
+```
+
+Windows 使用 `.\gradlew.bat assembleRelease`；普通调试构建将任务改为 `assembleDebug`。
 
 ## 致谢
 

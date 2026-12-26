@@ -56,14 +56,12 @@ internal class UpdateManager(private val appContext: Context, private val bridge
     val currentVersion: String get() = BuildConfig.VERSION_NAME
 
     val primaryAbi: String
-        get() = Build.SUPPORTED_ABIS.firstOrNull()?.ifBlank { "arm64-v8a" } ?: "arm64-v8a"
+        get() = Build.SUPPORTED_64_BIT_ABIS.firstOrNull()?.ifBlank { "arm64-v8a" } ?: "arm64-v8a"
 
     val platformTargetLabel: String
         get() = when (primaryAbi.lowercase(Locale.ROOT)) {
             "arm64-v8a" -> "android-arm64"
-            "armeabi-v7a" -> "android-armv7"
             "x86_64" -> "android-x86_64"
-            "x86" -> "android-x86"
             else -> "android-universal"
         }
 

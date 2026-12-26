@@ -25,9 +25,7 @@ jobs:
       matrix:
         include:
           - { name: android-arm64, abi: arm64-v8a, target: aarch64-linux-android }
-          - { name: android-armv7, abi: armeabi-v7a, target: armv7-linux-androideabi }
           - { name: android-x86_64, abi: x86_64, target: x86_64-linux-android }
-          - { name: android-x86, abi: x86, target: i686-linux-android }
     steps:
       - uses: actions/checkout@v5
         with:
@@ -69,7 +67,8 @@ jobs:
             printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/folia-release.jks"
             echo "RELEASE_STORE_FILE=$RUNNER_TEMP/folia-release.jks" >> "$GITHUB_ENV"
           else
-            echo "::notice::ANDROID_KEYSTORE_BASE64 secret not set; falling back to debug signing."
+            echo "::error::ANDROID_KEYSTORE_BASE64 secret is required for release builds."
+            exit 1
           fi
       - name: Resolve version
         id: version
