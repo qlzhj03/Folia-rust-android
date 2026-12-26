@@ -6,6 +6,7 @@ use folia_core::{AudioQuality, Track};
 use folia_lyrics::Format;
 use serde_json::{Value, json};
 
+use super::super::util::date_millis;
 use super::api::{Call, Client, Session};
 use super::{collection, text, track, tracks};
 use crate::ProviderLyrics;
@@ -508,18 +509,4 @@ async fn discover_cards(client: &Client) -> Vec<Collection> {
 async fn personal_fm(client: &Client) -> Result<Vec<Track>, OmniError> {
     let answer = client.call("/api/service/music/recommendList", Call::default()).await?;
     Ok(tracks(answer.pointer("/data/musicList")))
-}
-
-/// `Date.parse` of `YYYY-MM-DD`.
-fn date_millis(text: &str) -> Option<i64> {
-    let mut parts = text.get(..10)?.split('-').map(|part| part.parse::<i64>().ok());
-    let (year, month, day) = (parts.next()??, parts.next()??, parts.next()??);
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
-        return None;
-    }
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let doy = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
-    Some((era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468) * 86_400_000)
 }

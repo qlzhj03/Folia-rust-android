@@ -9,6 +9,7 @@ use md5::{Digest, Md5};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use super::super::util::hex;
 use crate::OmniError;
 
 const DOMAIN: &str = "https://interface.music.163.com";
@@ -135,15 +136,6 @@ fn encrypt(path: &str, text: &str) -> String {
         cipher.encrypt_block(block.into());
     }
     hex(&message, true)
-}
-
-fn hex(bytes: &[u8], upper: bool) -> String {
-    let digits: &[u8; 16] = if upper { b"0123456789ABCDEF" } else { b"0123456789abcdef" };
-    bytes
-        .iter()
-        .flat_map(|byte| [digits[usize::from(byte >> 4)], digits[usize::from(byte & 15)]])
-        .map(char::from)
-        .collect()
 }
 
 /// `encodeURIComponent`.

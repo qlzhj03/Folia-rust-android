@@ -4,6 +4,7 @@
 use serde_json::{Value, json};
 
 use super::musicu::{self, Client, Credential, MUSICU};
+use crate::providers::util::random_bytes;
 use crate::{LoginCode, LoginState, OmniError, QrContent};
 
 const PTLOGIN: &str = "https://xui.ptlogin2.qq.com";
@@ -27,7 +28,7 @@ fn hash33(value: &str, initial: i64) -> i64 {
 /// `createPtloginQr`: the QR picture and its `qrsig`, the key every poll sends back.
 pub async fn login_code(client: &Client, plain: &reqwest::Client) -> Result<LoginCode, OmniError> {
     client.bootstrap(true).await?;
-    let t = format!("0.{}", musicu::random_bytes(8).iter().map(|b| (b % 10).to_string()).collect::<String>());
+    let t = format!("0.{}", random_bytes(8).iter().map(|b| (b % 10).to_string()).collect::<String>());
     let params = [
         ("appid", APP_ID),
         ("e", "2"),
@@ -277,7 +278,7 @@ fn take(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, count: usize) -> O
 
 /// `crypto.randomUUID`.
 fn uuid_v4() -> String {
-    let mut bytes = musicu::random_bytes(16);
+    let mut bytes = random_bytes(16);
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();

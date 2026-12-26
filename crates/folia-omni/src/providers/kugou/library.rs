@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use super::gateway::{self, ANDROID_SALT, Body, Client, Request};
 use super::{SongKey, collection, data_of, list_of, number_of, song_list_of, text_of, track, tracks};
+use crate::providers::util::md5_hex;
 use crate::{AudioSource, Collection, CollectionDetail, CollectionKind, OmniError, Page, RadioFeed};
 
 /// `KUGOU_MAX_PAGE_SIZE`.
@@ -116,7 +117,7 @@ async fn anonymous_search(
     let keyword =
         query.trim().split(" - ").next().map(str::trim).filter(|title| !title.is_empty()).unwrap_or(query.trim());
     let millis = gateway::now().as_millis();
-    let mid = gateway::md5_hex(&millis.to_string());
+    let mid = md5_hex(&millis.to_string());
     let mut params: Vec<(&str, String)> = vec![
         ("sorttype", "0".to_owned()),
         ("keyword", keyword.to_owned()),
@@ -135,7 +136,7 @@ async fn anonymous_search(
     ];
     let mut sorted: Vec<String> = params.iter().map(|(key, value)| format!("{key}={value}")).collect();
     sorted.sort_by(|a, b| a.split('=').next().cmp(&b.split('=').next()));
-    params.push(("signature", gateway::md5_hex(&format!("{ANDROID_SALT}{}{ANDROID_SALT}", sorted.concat()))));
+    params.push(("signature", md5_hex(&format!("{ANDROID_SALT}{}{ANDROID_SALT}", sorted.concat()))));
     let response = client
         .http()
         .get(gateway::with_query("http://complexsearch.kugou.com/v2/search/song", &params)?)

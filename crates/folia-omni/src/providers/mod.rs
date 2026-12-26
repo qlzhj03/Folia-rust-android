@@ -10,6 +10,7 @@ mod netease;
 mod qishui;
 #[cfg(feature = "qq")]
 mod qq;
+pub(crate) mod util;
 
 use crate::Provider;
 

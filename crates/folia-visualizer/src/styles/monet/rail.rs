@@ -6,7 +6,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use folia_core::Line;
+use folia_core::{Line, WordColorRange, word_color_ranges};
 use folia_lyrics::{RenderHints, active_line};
 use iced_core::{Color, Point, Rectangle};
 use iced_widget::canvas::Frame;
@@ -89,7 +89,7 @@ struct Track {
 /// A line's reserved box, measured once per layout (`measureMonetLineLayout`).
 pub(super) struct Measured {
     timeline: super::long_note::Timeline,
-    keywords: Vec<crate::monet_appearance::WordColorRange>,
+    keywords: Vec<WordColorRange>,
     shaped: Shaped,
     /// Each glyph's ink, `(top, bottom)` from the baseline, for the glow halo.
     ink: std::sync::OnceLock<Vec<(f32, f32)>>,
@@ -376,11 +376,7 @@ pub(super) fn measure(line: &Line, ctx: &Ctx<'_>) -> Measured {
         );
     Measured {
         timeline: super::long_note::Timeline::new(&line.text, &rows, &tokens, !line.words.is_empty()),
-        keywords: if ctx.keywords {
-            crate::monet_appearance::word_color_ranges(&line.text, &ctx.theme.word_colors)
-        } else {
-            Vec::new()
-        },
+        keywords: if ctx.keywords { word_color_ranges(&line.text, &ctx.theme.word_colors) } else { Vec::new() },
         shaped,
         ink: Default::default(),
         tokens,
