@@ -157,11 +157,6 @@ internal class UpdateManager(private val appContext: Context, private val bridge
         }
     }
 
-    fun openExternalUrl(context: Context, url: String) {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        bestEffort { context.startActivity(intent) }
-    }
-
     fun diagnosticLogStats(): DiagnosticLogStats = bridge.diagnosticLogStats()
 
     fun setDiagnosticLogging(enabled: Boolean) {
