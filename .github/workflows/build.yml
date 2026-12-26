@@ -221,7 +221,7 @@ jobs:
           RELEASE_VERSION: ${{ needs.validate-release.outputs.version }}
         run: |
           set -euo pipefail
-          apk="folia-${RELEASE_VERSION}-${{ matrix.name }}.apk"
+          apk="folia-${{ matrix.name }}-${RELEASE_VERSION}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$apk"
           sha256="$(sha256sum "$apk" | awk '{print $1}')"
           size="$(stat -c%s "$apk")"

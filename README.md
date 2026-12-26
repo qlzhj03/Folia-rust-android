@@ -72,7 +72,7 @@ keytool -genkeypair -v -keystore key/folia-rust.jks -alias folia-rust -keyalg RS
 
 - 自动正式版触发时，`folia-release` 必须是纯 `A.B.C`，并与完整提交信息 `release: vA.B.C` 严格一致；工作流会校验版本高于已公开的正式版，构建两个 ABI 后创建草稿 Release。
 - 手动运行 Build 可指定 `version` 与 `channel`：正式版仍执行版本校验并创建草稿；预发布按 `A.B.C-beta.N` 或 `A.B.C-rc.N` 生成 `v<版本>` 并直接发布预发布，或用于从任意分支构建验证包。
-- 发布说明由 `.github/release-draft-template.md` / `.github/release-candidate-template.md` 生成；APK 文件名形如 `folia-<版本>-android-arm64.apk` 与 `folia-<版本>-android-x86_64.apk`。
+- 发布说明由 `.github/release-draft-template.md` / `.github/release-candidate-template.md` 生成；APK 文件名形如 `folia-android-arm64-<版本>.apk` 与 `folia-android-x86_64-<版本>.apk`。
 - 发布构建仍要求配置签名 Secrets（`ANDROID_KEYSTORE_BASE64`、`RELEASE_STORE_PASSWORD`、`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD`），缺配置直接失败。
 
 ### 日常开发：Waydroid x86_64 debug（Arch Linux）
