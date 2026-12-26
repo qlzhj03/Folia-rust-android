@@ -78,6 +78,11 @@ dbg_macro = "deny"
 print_stdout = "deny"
 print_stderr = "deny"
 
+# Dev builds keep symbols and line tables but skip full DWARF; the debug bridge is
+# otherwise ~600 MB and debug info dominates compile/link time and disk usage.
+[profile.dev]
+debug = "line-tables-only"
+
 # SalamPlayer always optimizes its native animation kernels, including debug APKs.
 # Keep Folia's app/bridge debuggable while compiling the imported per-frame scene,
 # BVH occlusion and light packing loops with the same optimization level.
