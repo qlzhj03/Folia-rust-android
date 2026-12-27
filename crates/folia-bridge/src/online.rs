@@ -91,7 +91,7 @@ pub(crate) struct Slot<T> {
     pub(crate) loading: bool,
     pub(crate) error: String,
     pub(crate) value: Option<T>,
-    /// The value came from disk and has not been refreshed in this run.
+    /// The value has not been refreshed in this run: it came from disk, or a refresh failed.
     pub(crate) stale: bool,
 }
 
@@ -127,6 +127,14 @@ struct State {
     login: LoginView,
     session: SessionView,
     accounts: HashMap<String, Account>,
+    /// Bumped by every `restore` so a slow disk read cannot publish over a newer result.
+    cache_generation: u64,
+    /// Bumped by every cache mutation; the writer task persists the newest revision only.
+    cache_revision: u64,
+    cache_saved: u64,
+    cache_signal: Arc<tokio::sync::Notify>,
+    /// Consecutive failures and the earliest next attempt per feed kind.
+    feed_retry: HashMap<String, (u32, std::time::Instant)>,
     search_generation: u64,
     search: SearchView,
     playlists: Slot<Vec<Collection>>,
@@ -153,6 +161,11 @@ impl State {
                 avatar_url: String::new(),
             },
             accounts: HashMap::new(),
+            cache_generation: 0,
+            cache_revision: 0,
+            cache_saved: 0,
+            cache_signal: Arc::new(tokio::sync::Notify::new()),
+            feed_retry: HashMap::new(),
             search_generation: 0,
             search: SearchView {
                 loading: false,
@@ -215,10 +228,12 @@ impl OnlineHost {
             let _ = initialized.send(Some(result));
         });
         tracing::info!(providers = omni.providers().len(), "online runtime ready");
+        let state = Arc::new(Mutex::new(State::new()));
+        spawn_cache_writer(&runtime, Arc::clone(&state), cache_path.clone());
         Ok(Self {
             omni,
             runtime,
-            state: Arc::new(Mutex::new(State::new())),
+            state,
             login_gate: Arc::new(tokio::sync::Mutex::new(())),
             sources_ready,
             prefetch: Arc::new(Mutex::new(PrefetchState::default())),
@@ -411,18 +426,37 @@ impl OnlineHost {
     }
 
     pub(crate) fn restore(&self, preferred: String) {
-        // Activate the last cached profile before the async keyring round-trip so a cold
-        // start can paint the cached wall immediately instead of showing a loading screen.
-        // The keyring check below still owns the truth and signs out or switches if needed.
-        {
-            let cache = read_cache(&self.cache_path);
+        // `restore` is reached from `FoliaBridge.initialize` inside `Application.onCreate`, so
+        // nothing here may touch the disk on the calling thread. The cached profile is read and
+        // applied on the runtime instead; a cold start still paints the cached wall as soon as
+        // the read lands, and the keyring check below still owns the truth.
+        let generation = {
             let mut guard = self.state.lock();
+            guard.cache_generation = guard.cache_generation.wrapping_add(1);
+            guard.cache_generation
+        };
+        let omni = self.omni.clone();
+        let state = Arc::clone(&self.state);
+        let cache_path = self.cache_path.clone();
+        self.runtime.spawn(async move {
+            let read_path = cache_path.clone();
+            let cache = match tokio::task::spawn_blocking(move || read_cache(&read_path)).await {
+                Ok(cache) => cache,
+                Err(error) => {
+                    tracing::warn!(error = &error as &dyn std::error::Error, "online cache reader stopped");
+                    OnlineCache::default()
+                }
+            };
+            let mut guard = state.lock();
+            // A newer restore already published its snapshot; this read is older than it.
+            if guard.cache_generation != generation {
+                return;
+            }
             guard.cache = cache;
             let provider = if guard.cache.profiles.contains_key(&preferred) {
                 Some(preferred.clone())
             } else {
-                self.omni
-                    .platforms()
+                omni.platforms()
                     .into_iter()
                     .find(|platform| guard.cache.profiles.contains_key(platform.id))
                     .map(|platform| platform.id.to_owned())
@@ -436,12 +470,8 @@ impl OnlineHost {
                 guard.session = session_in(&provider, &account);
                 tracing::info!(provider = %provider, user = %account.id, "session restored from cache");
             }
-        }
-        let omni = self.omni.clone();
-        let state = Arc::clone(&self.state);
-        let cache_path = self.cache_path.clone();
-        let preferred_id = preferred.clone();
-        self.runtime.spawn(async move {
+            drop(guard);
+            let preferred_id = preferred.clone();
             let ids = blocking(omni.clone(), move |omni| {
                 let mut ids: Vec<String> = omni
                     .providers()
@@ -466,9 +496,19 @@ impl OnlineHost {
             .unwrap_or_default();
             let (cached_profiles, mut activated) = {
                 let mut guard = state.lock();
+                if guard.cache_generation != generation {
+                    return;
+                }
+                let profiles = guard.cache.profiles.len();
+                let feeds = guard.cache.feeds.len();
                 guard.cache.profiles.retain(|provider, _| ids.iter().any(|id| id == provider));
                 let prefixes: Vec<String> = ids.iter().map(|id| format!("{id}\u{1f}")).collect();
                 guard.cache.feeds.retain(|key, _| prefixes.iter().any(|prefix| key.starts_with(prefix)));
+                // Sessions the keyring no longer holds must leave the disk cache too, or the
+                // next cold start resurrects them as a ghost sign-in.
+                if guard.cache.profiles.len() != profiles || guard.cache.feeds.len() != feeds {
+                    touch_cache(&mut guard);
+                }
                 guard.accounts.retain(|provider, _| ids.iter().any(|id| id == provider));
                 if guard.session.phase == SessionPhase::SignedIn && !ids.iter().any(|id| id == &guard.session.provider)
                 {
@@ -507,10 +547,9 @@ impl OnlineHost {
                     }
                     let omni = omni.clone();
                     let state = Arc::clone(&state);
-                    let cache_path = cache_path.clone();
                     let provider = id.clone();
                     tokio::spawn(async move {
-                        validate_restored_account(omni, state, cache_path, provider, account).await;
+                        validate_restored_account(omni, state, provider, account).await;
                     });
                     continue;
                 }
@@ -518,6 +557,9 @@ impl OnlineHost {
                     Ok(Some(account)) => {
                         let activate = {
                             let mut guard = state.lock();
+                            if guard.cache_generation != generation {
+                                return;
+                            }
                             let inserted = !guard.accounts.contains_key(id);
                             if inserted {
                                 guard.cache.profiles.insert(id.clone(), account.clone());
@@ -529,7 +571,7 @@ impl OnlineHost {
                                 guard.session = session_in(id, &account);
                             }
                             if inserted {
-                                write_cache(&cache_path, &guard.cache);
+                                touch_cache(&mut guard);
                             }
                             should
                         };
@@ -547,7 +589,7 @@ impl OnlineHost {
                         let mut guard = state.lock();
                         guard.accounts.remove(id);
                         remove_provider_cache(&mut guard.cache, id);
-                        write_cache(&cache_path, &guard.cache);
+                        touch_cache(&mut guard);
                     }
                     Err(error) => {
                         tracing::warn!(provider = %id, error = &error as &dyn std::error::Error, "account read failed");
@@ -575,7 +617,6 @@ impl OnlineHost {
         let omni = self.omni.clone();
         let state = Arc::clone(&self.state);
         let gate = Arc::clone(&self.login_gate);
-        let cache_path = self.cache_path.clone();
         let provider = provider.to_owned();
         let task = self.runtime.spawn(async move {
             // Hold the gate until the old future and its subscription have both been dropped.
@@ -698,7 +739,7 @@ impl OnlineHost {
                                     guard.session = session_in(&provider, &account);
                                     guard.login.phase = LoginPhase::Confirmed;
                                     guard.login.message = account.nickname.clone();
-                                    write_cache(&cache_path, &guard.cache);
+                                    touch_cache(guard);
                                 }) {
                                     tracing::info!(provider = %provider, user = %account.id, "signed in");
                                 }
@@ -771,10 +812,9 @@ impl OnlineHost {
         };
         let omni = self.omni.clone();
         let state = Arc::clone(&self.state);
-        let cache_path = self.cache_path.clone();
         let provider_id = provider.to_owned();
         let user_id = account.id;
-        self.runtime.spawn(refresh_playlists(omni, state, cache_path, provider_id, user_id));
+        self.runtime.spawn(refresh_playlists(omni, state, provider_id, user_id));
         tracing::info!(provider, "switched active provider");
         true
     }
@@ -793,7 +833,6 @@ impl OnlineHost {
         }
         let omni = self.omni.clone();
         let state = Arc::clone(&self.state);
-        let cache_path = self.cache_path.clone();
         self.runtime.spawn(async move {
             if let Err(error) = omni.logout(&provider).await {
                 tracing::warn!(provider = %provider, error = &error as &dyn std::error::Error, "platform logout failed");
@@ -827,11 +866,11 @@ impl OnlineHost {
                 } else {
                     None
                 };
-                write_cache(&cache_path, &guard.cache);
+                touch_cache(&mut guard);
                 next
             };
             if let Some((next_id, next_user)) = next_active {
-                refresh_playlists(omni.clone(), Arc::clone(&state), cache_path.clone(), next_id, next_user).await;
+                refresh_playlists(omni.clone(), Arc::clone(&state), next_id, next_user).await;
             }
             tracing::info!(provider = %provider, "signed out");
         });
@@ -883,6 +922,11 @@ impl OnlineHost {
             if feed_ready(&guard, kind) {
                 return;
             }
+            // A failed feed keeps its cached value, so only the backoff stops the poller from
+            // re-requesting on every frame of the home poll.
+            if guard.feed_retry.get(kind).is_some_and(|(_, at)| *at > std::time::Instant::now()) {
+                return;
+            }
             match kind {
                 "albums" => {
                     guard.albums.loading = true;
@@ -909,7 +953,6 @@ impl OnlineHost {
         };
         let omni = self.omni.clone();
         let state = Arc::clone(&self.state);
-        let cache_path = self.cache_path.clone();
         let kind = kind.to_owned();
         self.runtime.spawn(async move {
             let result = load_feed(&omni, &provider, &user, &kind).await;
@@ -923,7 +966,7 @@ impl OnlineHost {
             match result {
                 Ok(loaded) => {
                     store_feed(&mut guard, &provider, &user, loaded);
-                    write_cache(&cache_path, &guard.cache);
+                    touch_cache(&mut guard);
                 }
                 Err(error) => {
                     tracing::warn!(kind = %kind, error = &error as &dyn std::error::Error, "home feed failed");
@@ -1057,6 +1100,13 @@ async fn load_feed(omni: &Omni, provider: &str, user: &str, kind: &str) -> Resul
 
 fn store_feed(state: &mut State, provider: &str, user: &str, loaded: Loaded) {
     let key = feed_cache_key(provider, user);
+    let kind = match &loaded {
+        Loaded::Playlists(_) => "playlists",
+        Loaded::Albums(_) => "albums",
+        Loaded::Radio(_) => "radio",
+        Loaded::Explore(_) => "explore",
+    };
+    state.feed_retry.remove(kind);
     match loaded {
         Loaded::Playlists(items) => {
             remember_all(state, &items);
@@ -1088,28 +1138,39 @@ fn store_feed(state: &mut State, provider: &str, user: &str, loaded: Loaded) {
 }
 
 fn store_feed_error(state: &mut State, kind: &str, error: String) {
+    // Keep the cached value marked stale: `feed_ready` must stay false so the next home poll
+    // retries instead of treating a failed refresh as a finished one.
+    let failures = state.feed_retry.get(kind).map_or(1, |(count, _)| count.saturating_add(1));
+    let retry_at = std::time::Instant::now() + feed_retry_delay(failures);
+    state.feed_retry.insert(kind.to_owned(), (failures, retry_at));
     match kind {
         "albums" => {
             state.albums.loading = false;
-            state.albums.stale = false;
+            state.albums.stale = true;
             state.albums.error = error;
         }
         "radio" => {
             state.radio.loading = false;
-            state.radio.stale = false;
+            state.radio.stale = true;
             state.radio.error = error;
         }
         "explore" => {
             state.explore.loading = false;
-            state.explore.stale = false;
+            state.explore.stale = true;
             state.explore.error = error;
         }
         _ => {
             state.playlists.loading = false;
-            state.playlists.stale = false;
+            state.playlists.stale = true;
             state.playlists.error = error;
         }
     }
+}
+
+/// Exponential backoff so a failing feed is retried, but not on every 700 ms home poll.
+fn feed_retry_delay(failures: u32) -> Duration {
+    let seconds = 2u64.saturating_pow(failures.min(4));
+    Duration::from_secs(seconds.min(30))
 }
 
 fn online_err(error: OmniError) -> crate::BridgeError {
@@ -1162,6 +1223,41 @@ fn write_cache(path: &Path, cache: &OnlineCache) {
     }
 }
 
+/// Records a cache mutation. Only the revision is touched here, so the state lock never waits
+/// on `serde_json` or the filesystem; the writer task below persists the newest snapshot.
+fn touch_cache(state: &mut State) {
+    state.cache_revision = state.cache_revision.wrapping_add(1);
+    state.cache_signal.notify_one();
+}
+
+const CACHE_WRITE_COALESCE: Duration = Duration::from_millis(120);
+
+/// Single writer for `online-cache.json`: bursts of mutations collapse into one snapshot and the
+/// encoding plus the atomic rename happen off the state lock and off the async worker.
+fn spawn_cache_writer(runtime: &tokio::runtime::Runtime, state: Arc<Mutex<State>>, path: PathBuf) {
+    let signal = state.lock().cache_signal.clone();
+    runtime.spawn(async move {
+        loop {
+            signal.notified().await;
+            tokio::time::sleep(CACHE_WRITE_COALESCE).await;
+            let snapshot = {
+                let mut guard = state.lock();
+                if guard.cache_saved == guard.cache_revision {
+                    None
+                } else {
+                    guard.cache_saved = guard.cache_revision;
+                    Some(guard.cache.clone())
+                }
+            };
+            let Some(snapshot) = snapshot else { continue };
+            let write_path = path.clone();
+            if let Err(error) = tokio::task::spawn_blocking(move || write_cache(&write_path, &snapshot)).await {
+                tracing::warn!(error = &error as &dyn std::error::Error, "online cache writer stopped");
+            }
+        }
+    });
+}
+
 fn cached_slot<T>(value: T) -> Slot<T> {
     Slot { loading: false, error: String::new(), value: Some(value), stale: true }
 }
@@ -1194,7 +1290,7 @@ fn apply_cached_feeds(state: &mut State, provider: &str, user: &str) {
     }
 }
 
-async fn refresh_playlists(omni: Omni, state: Arc<Mutex<State>>, cache_path: PathBuf, provider: String, user: String) {
+async fn refresh_playlists(omni: Omni, state: Arc<Mutex<State>>, provider: String, user: String) {
     let result = omni.user_playlists(&provider, &user).await;
     let mut guard = state.lock();
     if guard.session.phase != SessionPhase::SignedIn
@@ -1209,23 +1305,17 @@ async fn refresh_playlists(omni: Omni, state: Arc<Mutex<State>>, cache_path: Pat
             remember_all(&mut guard, &playlists);
             guard.cache.feeds.entry(feed_cache_key(&provider, &user)).or_default().playlists = Some(playlists.clone());
             guard.playlists = Slot { loading: false, error: String::new(), value: Some(playlists), stale: false };
-            write_cache(&cache_path, &guard.cache);
+            guard.feed_retry.remove("playlists");
+            touch_cache(&mut guard);
         }
         Err(error) => {
             tracing::warn!(provider = %provider, error = &error as &dyn std::error::Error, "playlists were not read");
-            guard.playlists.stale = false;
-            guard.playlists.error = error.to_string();
+            store_feed_error(&mut guard, "playlists", error.to_string());
         }
     }
 }
 
-async fn validate_restored_account(
-    omni: Omni,
-    state: Arc<Mutex<State>>,
-    cache_path: PathBuf,
-    provider: String,
-    cached: Account,
-) {
+async fn validate_restored_account(omni: Omni, state: Arc<Mutex<State>>, provider: String, cached: Account) {
     match omni.account(&provider).await {
         Ok(Some(account)) => {
             let mut guard = state.lock();
@@ -1241,7 +1331,7 @@ async fn validate_restored_account(
                 }
                 guard.session = session_in(&provider, &account);
             }
-            write_cache(&cache_path, &guard.cache);
+            touch_cache(&mut guard);
             tracing::debug!(provider = %provider, user = %account.id, "restored account refreshed");
         }
         Ok(None) => {
@@ -1273,11 +1363,11 @@ async fn validate_restored_account(
                 } else {
                     None
                 };
-                write_cache(&cache_path, &guard.cache);
+                touch_cache(&mut guard);
                 next
             };
             if let Some((next_id, next_user)) = next_active {
-                refresh_playlists(omni, state, cache_path, next_id, next_user).await;
+                refresh_playlists(omni, state, next_id, next_user).await;
             }
             tracing::info!(provider = %provider, "restored session expired");
         }
@@ -1457,6 +1547,8 @@ fn clear_feeds(guard: &mut State) {
     guard.explore = Slot::default();
     guard.collections.clear();
     guard.open.clear();
+    // A new session must not inherit the previous one's backoff window.
+    guard.feed_retry.clear();
 }
 
 async fn match_local_track(omni: &Omni, state: &Mutex<State>, path: &Path) -> Option<Track> {

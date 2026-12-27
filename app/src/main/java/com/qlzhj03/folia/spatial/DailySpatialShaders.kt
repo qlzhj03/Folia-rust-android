@@ -7,6 +7,8 @@ import android.opengl.GLES30
 internal object DailySpatialShaders {
     private const val PARALLEL_EXTENSION = "GL_KHR_parallel_shader_compile"
     private const val COMPLETION_STATUS_KHR = 0x91B1
+    private const val LINK_POLL_BUDGET_NANOS = 12_000_000L
+    private const val TAG = "DailySpatialShaders"
 
     data class ProgramSpec(val vertex: String, val fragment: String, val fragmentDefines: String = "")
 
@@ -54,6 +56,10 @@ internal object DailySpatialShaders {
                 GLES30.glLinkProgram(program)
             }
             if (parallel) {
+                // Polling is bounded: a driver that never reports completion must not stall the
+                // GL worker (and the first frame) forever. The status queries below block until
+                // the driver finishes, which is the synchronous link fallback.
+                val deadline = System.nanoTime() + LINK_POLL_BUDGET_NANOS
                 while (true) {
                     var pending = false
                     for (program in linked) {
@@ -64,6 +70,10 @@ internal object DailySpatialShaders {
                         }
                     }
                     if (!pending) break
+                    if (System.nanoTime() >= deadline) {
+                        android.util.Log.w(TAG, "parallel shader link is still pending; linking synchronously")
+                        break
+                    }
                     try {
                         Thread.sleep(1)
                     } catch (interrupted: InterruptedException) {
