@@ -100,12 +100,15 @@ internal fun HomePage(
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             while (isActive) {
                 value = withContext(Dispatchers.IO) { guardSnapshot(value) { bridge.sessionSnapshot() } }
-                delay(600.milliseconds)
+                // The cached profile is read on the bridge runtime, so the first polls can run
+                // before it lands; poll faster while unresolved to keep that window short.
+                delay(if (value.phase == SessionPhase.RESOLVING) 150.milliseconds else 600.milliseconds)
             }
         }
     }
-    // The cold-start snapshot is the only one taken on the caller thread. Tab switches reuse it
-    // and let the IO poll below publish the matching cards, instead of blocking the main thread.
+    // Only this cold-start snapshot touches the caller thread. A tab switch reseeds the poll with
+    // it and the IO round-trip below replaces it, so a switch can show one empty/loading frame
+    // instead of blocking the main thread on a bridge read.
     val coldHome = remember(bridge) {
         guardSnapshot(HomeSnapshot(initialSession, false, "", emptyList(), emptyList())) { bridge.homeSnapshot(app.homeTab) }
     }

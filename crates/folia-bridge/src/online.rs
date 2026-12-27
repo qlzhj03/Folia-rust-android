@@ -447,53 +447,68 @@ impl OnlineHost {
                     OnlineCache::default()
                 }
             };
-            let mut guard = state.lock();
-            // A newer restore already published its snapshot; this read is older than it.
-            if guard.cache_generation != generation {
-                return;
-            }
-            guard.cache = cache;
-            let provider = if guard.cache.profiles.contains_key(&preferred) {
-                Some(preferred.clone())
-            } else {
-                omni.platforms()
-                    .into_iter()
-                    .find(|platform| guard.cache.profiles.contains_key(platform.id))
-                    .map(|platform| platform.id.to_owned())
-            };
-            if let Some(provider) = provider
-                && let Some(account) = guard.cache.profiles.get(&provider).cloned()
             {
-                guard.accounts.insert(provider.clone(), account.clone());
-                clear_feeds(&mut guard);
-                apply_cached_feeds(&mut guard, &provider, &account.id);
-                guard.session = session_in(&provider, &account);
-                tracing::info!(provider = %provider, user = %account.id, "session restored from cache");
+                // Block-scoped so the guard is provably dropped before the first await below;
+                // a `!Send` parking_lot guard must not live across a suspension point.
+                let mut guard = state.lock();
+                // A newer restore already published its snapshot; this read is older than it.
+                if guard.cache_generation != generation {
+                    return;
+                }
+                guard.cache = cache;
+                let provider = if guard.cache.profiles.contains_key(&preferred) {
+                    Some(preferred.clone())
+                } else {
+                    omni.platforms()
+                        .into_iter()
+                        .find(|platform| guard.cache.profiles.contains_key(platform.id))
+                        .map(|platform| platform.id.to_owned())
+                };
+                if let Some(provider) = provider
+                    && let Some(account) = guard.cache.profiles.get(&provider).cloned()
+                {
+                    guard.accounts.insert(provider.clone(), account.clone());
+                    clear_feeds(&mut guard);
+                    apply_cached_feeds(&mut guard, &provider, &account.id);
+                    guard.session = session_in(&provider, &account);
+                    tracing::info!(provider = %provider, user = %account.id, "session restored from cache");
+                }
             }
-            drop(guard);
             let preferred_id = preferred.clone();
-            let ids = blocking(omni.clone(), move |omni| {
-                let mut ids: Vec<String> = omni
-                    .providers()
-                    .into_iter()
-                    .filter_map(|(id, _)| match omni.restore_session(id) {
-                        Ok(true) => Some(id.to_owned()),
-                        Ok(false) => None,
+            let keyring = blocking(omni.clone(), move |omni| {
+                let mut ids: Vec<String> = Vec::new();
+                // Providers whose keyring read failed are neither signed in nor signed out; their
+                // cached profile must survive this prune so a transient keystore error cannot
+                // erase a valid session from disk.
+                let mut unreadable: Vec<String> = Vec::new();
+                for (id, _) in omni.providers() {
+                    match omni.restore_session(id) {
+                        Ok(true) => ids.push(id.to_owned()),
+                        Ok(false) => {}
                         Err(error) => {
                             tracing::warn!(
                                 provider = id,
                                 error = &error as &dyn std::error::Error,
                                 "session restore failed"
                             );
-                            None
+                            unreadable.push(id.to_owned());
                         }
-                    })
-                    .collect();
+                    }
+                }
                 ids.sort_by_key(|id| if *id == preferred_id { 0 } else { 1 });
-                ids
+                (ids, unreadable)
             })
-            .await
-            .unwrap_or_default();
+            .await;
+            let Ok((ids, unreadable)) = keyring else {
+                // A keyring that could not be read says nothing about the stored sessions, so it
+                // must never prune (and persist) the cache. Only leave the resolving state so the
+                // home page does not spin forever.
+                tracing::warn!("session keyring could not be read; cached profiles are kept");
+                sign_out_if_resolving(&state);
+                return;
+            };
+            let mut keep = ids.clone();
+            keep.extend(unreadable);
             let (cached_profiles, mut activated) = {
                 let mut guard = state.lock();
                 if guard.cache_generation != generation {
@@ -501,16 +516,16 @@ impl OnlineHost {
                 }
                 let profiles = guard.cache.profiles.len();
                 let feeds = guard.cache.feeds.len();
-                guard.cache.profiles.retain(|provider, _| ids.iter().any(|id| id == provider));
-                let prefixes: Vec<String> = ids.iter().map(|id| format!("{id}\u{1f}")).collect();
+                guard.cache.profiles.retain(|provider, _| keep.iter().any(|id| id == provider));
+                let prefixes: Vec<String> = keep.iter().map(|id| format!("{id}\u{1f}")).collect();
                 guard.cache.feeds.retain(|key, _| prefixes.iter().any(|prefix| key.starts_with(prefix)));
                 // Sessions the keyring no longer holds must leave the disk cache too, or the
                 // next cold start resurrects them as a ghost sign-in.
                 if guard.cache.profiles.len() != profiles || guard.cache.feeds.len() != feeds {
                     touch_cache(&mut guard);
                 }
-                guard.accounts.retain(|provider, _| ids.iter().any(|id| id == provider));
-                if guard.session.phase == SessionPhase::SignedIn && !ids.iter().any(|id| id == &guard.session.provider)
+                guard.accounts.retain(|provider, _| keep.iter().any(|id| id == provider));
+                if guard.session.phase == SessionPhase::SignedIn && !keep.iter().any(|id| id == &guard.session.provider)
                 {
                     clear_feeds(&mut guard);
                     guard.session = SessionView {
@@ -1167,10 +1182,11 @@ fn store_feed_error(state: &mut State, kind: &str, error: String) {
     }
 }
 
-/// Exponential backoff so a failing feed is retried, but not on every 700 ms home poll.
+/// Exponential backoff so a failing feed is retried, but not on every 700 ms home poll:
+/// 2 s, 4 s, 8 s, 16 s, then a 30 s ceiling.
 fn feed_retry_delay(failures: u32) -> Duration {
-    let seconds = 2u64.saturating_pow(failures.min(4));
-    Duration::from_secs(seconds.min(30))
+    let doublings = failures.saturating_sub(1).min(5);
+    Duration::from_secs(2u64.saturating_pow(doublings).min(30))
 }
 
 fn online_err(error: OmniError) -> crate::BridgeError {
@@ -1209,18 +1225,12 @@ fn read_cache(path: &Path) -> OnlineCache {
     }
 }
 
-fn write_cache(path: &Path, cache: &OnlineCache) {
-    let bytes = match serde_json::to_vec(cache) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            tracing::warn!(error = &error as &dyn std::error::Error, "online cache cannot be encoded");
-            return;
-        }
-    };
+fn write_cache(path: &Path, cache: &OnlineCache) -> std::io::Result<()> {
+    let bytes =
+        serde_json::to_vec(cache).map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
     let temp = path.with_extension("json.tmp");
-    if let Err(error) = std::fs::write(&temp, bytes).and_then(|()| std::fs::rename(&temp, path)) {
-        tracing::warn!(path = %path.display(), error = &error as &dyn std::error::Error, "online cache cannot be saved");
-    }
+    std::fs::write(&temp, bytes)?;
+    std::fs::rename(&temp, path)
 }
 
 /// Records a cache mutation. Only the revision is touched here, so the state lock never waits
@@ -1231,28 +1241,46 @@ fn touch_cache(state: &mut State) {
 }
 
 const CACHE_WRITE_COALESCE: Duration = Duration::from_millis(120);
+const CACHE_WRITE_RETRY: Duration = Duration::from_secs(2);
 
-/// Single writer for `online-cache.json`: bursts of mutations collapse into one snapshot and the
-/// encoding plus the atomic rename happen off the state lock and off the async worker.
+/// Single writer for `online-cache.json`: bursts of mutations collapse into one snapshot, the
+/// encoding plus the atomic rename happen off the state lock and off the async worker, and a
+/// failed write leaves the revision unsaved so the snapshot is retried instead of dropped.
 fn spawn_cache_writer(runtime: &tokio::runtime::Runtime, state: Arc<Mutex<State>>, path: PathBuf) {
     let signal = state.lock().cache_signal.clone();
     runtime.spawn(async move {
         loop {
             signal.notified().await;
-            tokio::time::sleep(CACHE_WRITE_COALESCE).await;
-            let snapshot = {
-                let mut guard = state.lock();
-                if guard.cache_saved == guard.cache_revision {
-                    None
-                } else {
-                    guard.cache_saved = guard.cache_revision;
-                    Some(guard.cache.clone())
+            loop {
+                tokio::time::sleep(CACHE_WRITE_COALESCE).await;
+                let pending = {
+                    let guard = state.lock();
+                    if guard.cache_saved == guard.cache_revision {
+                        None
+                    } else {
+                        Some((guard.cache_revision, guard.cache.clone()))
+                    }
+                };
+                let Some((revision, snapshot)) = pending else { break };
+                let write_path = path.clone();
+                match tokio::task::spawn_blocking(move || write_cache(&write_path, &snapshot)).await {
+                    Ok(Ok(())) => {
+                        let mut guard = state.lock();
+                        guard.cache_saved = revision;
+                    }
+                    Ok(Err(error)) => {
+                        tracing::warn!(
+                            path = %path.display(),
+                            error = &error as &dyn std::error::Error,
+                            "online cache cannot be saved; retrying"
+                        );
+                        tokio::time::sleep(CACHE_WRITE_RETRY).await;
+                    }
+                    Err(error) => {
+                        tracing::warn!(error = &error as &dyn std::error::Error, "online cache writer stopped");
+                        break;
+                    }
                 }
-            };
-            let Some(snapshot) = snapshot else { continue };
-            let write_path = path.clone();
-            if let Err(error) = tokio::task::spawn_blocking(move || write_cache(&write_path, &snapshot)).await {
-                tracing::warn!(error = &error as &dyn std::error::Error, "online cache writer stopped");
             }
         }
     });
@@ -1423,6 +1451,15 @@ fn signed_out() -> SessionView {
         user_id: String::new(),
         nickname: String::new(),
         avatar_url: String::new(),
+    }
+}
+
+/// Leaves the resolving phase when the keyring could not answer at all, without touching any
+/// cached profile. Kept outside the async block so no `!Send` guard enters the generator.
+fn sign_out_if_resolving(state: &Mutex<State>) {
+    let mut guard = state.lock();
+    if guard.session.phase == SessionPhase::Resolving {
+        guard.session.phase = SessionPhase::SignedOut;
     }
 }
 
