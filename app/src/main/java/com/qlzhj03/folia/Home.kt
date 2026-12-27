@@ -92,7 +92,11 @@ internal fun HomePage(
     app.appearanceVersion
     val tab = app.homeTab
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    val session by produceState(initialValue = SessionSnapshot(SessionPhase.RESOLVING, "", "", "", ""), bridge, lifecycle) {
+    val initialSession = remember(bridge) {
+        runCatching { bridge.sessionSnapshot() }
+            .getOrDefault(SessionSnapshot(SessionPhase.RESOLVING, "", "", "", ""))
+    }
+    val session by produceState(initialValue = initialSession, bridge, lifecycle) {
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             while (isActive) {
                 value = withContext(Dispatchers.IO) { runCatching { bridge.sessionSnapshot() }.getOrDefault(value) }
@@ -100,7 +104,11 @@ internal fun HomePage(
             }
         }
     }
-    val home by produceState(initialValue = HomeSnapshot(session, false, "", emptyList(), emptyList()), bridge, tab, session.provider, session.phase, lifecycle) {
+    val initialHome = remember(bridge, tab, initialSession) {
+        runCatching { bridge.homeSnapshot(tab) }
+            .getOrDefault(HomeSnapshot(initialSession, false, "", emptyList(), emptyList()))
+    }
+    val home by produceState(initialValue = initialHome, bridge, tab, session.provider, session.phase, lifecycle) {
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             while (isActive) {
                 value = withContext(Dispatchers.IO) {

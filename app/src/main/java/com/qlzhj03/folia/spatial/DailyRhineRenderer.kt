@@ -132,8 +132,22 @@ constructor(context:Context?, private val hdrSurface:Boolean) {
         }
     }
     init{
-        program = DailySpatialShaders.linkProgram(context, "shaders/daily_rhine.vert", "shaders/daily_rhine.frag")
-        opaqueProgram = DailySpatialShaders.linkProgram(context, "shaders/daily_rhine.vert", "shaders/daily_rhine.frag", "#define RHINE_OPAQUE_PASS\n")
+        val linked = DailySpatialShaders.linkPrograms(context, listOf(
+            DailySpatialShaders.ProgramSpec("shaders/daily_rhine.vert", "shaders/daily_rhine.frag"),
+            DailySpatialShaders.ProgramSpec("shaders/daily_rhine.vert", "shaders/daily_rhine.frag", "#define RHINE_OPAQUE_PASS\n"),
+            DailySpatialShaders.ProgramSpec("shaders/daily_rhine.vert", "shaders/daily_rhine.frag", "#define RHINE_RIM_PASS\n"),
+            DailySpatialShaders.ProgramSpec("shaders/daily_rhine.vert", "shaders/daily_rhine.frag", "#define RHINE_DEPTH_PASS\n"),
+            DailySpatialShaders.ProgramSpec("shaders/daily_fullscreen.vert", "shaders/daily_context_gaussian.frag"),
+            DailySpatialShaders.ProgramSpec("shaders/daily_fullscreen.vert", "shaders/daily_context_downsample.frag"),
+            DailySpatialShaders.ProgramSpec("shaders/daily_rhine_backdrop.vert", "shaders/daily_rhine_backdrop.frag")
+        ))
+        program = linked[0]
+        opaqueProgram = linked[1]
+        rimProgram = linked[2]
+        depthProgram = linked[3]
+        filterProgram = linked[4]
+        downProgram = linked[5]
+        backdropProgram = linked[6]
         opaqueScreen = opaqueLocation("u_screen")
         opaqueProjection = opaqueLocation("u_projection_offset")
         opaqueSurface = opaqueLocation("u_surface")
@@ -144,22 +158,17 @@ constructor(context:Context?, private val hdrSurface:Boolean) {
         opaqueCovers = opaqueLocation("u_covers")
         opaquePreviews = opaqueLocation("u_previews")
         opaqueCoverBlend = opaqueLocation("u_cover_blend[0]")
-        rimProgram = DailySpatialShaders.linkProgram(context, "shaders/daily_rhine.vert", "shaders/daily_rhine.frag", "#define RHINE_RIM_PASS\n")
-        depthProgram = DailySpatialShaders.linkProgram(context, "shaders/daily_rhine.vert", "shaders/daily_rhine.frag", "#define RHINE_DEPTH_PASS\n")
         depthScreen = GLES30.glGetUniformLocation(depthProgram, "u_screen")
         depthProjection = GLES30.glGetUniformLocation(depthProgram, "u_projection_offset")
         for (p in intArrayOf(program, rimProgram, opaqueProgram)) AlbumLyricsChip.configure(p)
         mainUniforms = SceneUniforms(program)
         rimUniforms = SceneUniforms(rimProgram)
         activeUniforms = mainUniforms
-        filterProgram = DailySpatialShaders.linkProgram(context, "shaders/daily_fullscreen.vert", "shaders/daily_context_gaussian.frag")
-        downProgram = DailySpatialShaders.linkProgram(context, "shaders/daily_fullscreen.vert", "shaders/daily_context_downsample.frag")
         filterImage = GLES30.glGetUniformLocation(filterProgram, "u_image")
         filterStep = GLES30.glGetUniformLocation(filterProgram, "u_step")
         filterKernel = GLES30.glGetUniformLocation(filterProgram, "u_kernel[0]")
         downImage = GLES30.glGetUniformLocation(downProgram, "u_image")
         downTexel = GLES30.glGetUniformLocation(downProgram, "u_texel")
-        backdropProgram = DailySpatialShaders.linkProgram(context, "shaders/daily_rhine_backdrop.vert", "shaders/daily_rhine_backdrop.frag")
         backdropScreen = GLES30.glGetUniformLocation(backdropProgram, "u_screen")
         backdropOffset = GLES30.glGetUniformLocation(backdropProgram, "u_projection_offset")
         backdropLight = GLES30.glGetUniformLocation(backdropProgram, "u_key_light")
