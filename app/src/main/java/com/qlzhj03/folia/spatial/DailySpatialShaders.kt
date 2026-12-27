@@ -5,38 +5,97 @@ import android.content.Context
 import android.opengl.GLES30
 
 internal object DailySpatialShaders {
-    fun shader(context: Context?, kind: Int, path: String?, defines: String? = ""): Int {
+    private const val PARALLEL_EXTENSION = "GL_KHR_parallel_shader_compile"
+    private const val COMPLETION_STATUS_KHR = 0x91B1
+
+    data class ProgramSpec(val vertex: String, val fragment: String, val fragmentDefines: String = "")
+
+    private fun compileShader(context: Context?, kind: Int, path: String?, defines: String?, parallel: Boolean, status: IntArray): Int {
         val source = load(context, path, defines)
         val shader = GLES30.glCreateShader(kind)
         GLES30.glShaderSource(shader, source)
         GLES30.glCompileShader(shader)
-        val ok = IntArray(1)
-        GLES30.glGetShaderiv(shader, GLES30.GL_COMPILE_STATUS, ok, 0)
-        if (ok[0] == 0) {
-            val log = GLES30.glGetShaderInfoLog(shader)
-            GLES30.glDeleteShader(shader)
-            throw IllegalStateException(log)
+        if (!parallel) {
+            GLES30.glGetShaderiv(shader, GLES30.GL_COMPILE_STATUS, status, 0)
+            if (status[0] == 0) {
+                val log = GLES30.glGetShaderInfoLog(shader)
+                GLES30.glDeleteShader(shader)
+                throw IllegalStateException(log)
+            }
         }
         return shader
     }
 
+    fun shader(context: Context?, kind: Int, path: String?, defines: String? = ""): Int {
+        return compileShader(context, kind, path, defines, false, IntArray(1))
+    }
+
     fun linkProgram(context: Context?, vertex: String?, fragment: String?, fragmentDefines: String? = ""): Int {
-        val v = shader(context, GLES30.GL_VERTEX_SHADER, vertex)
-        val f = shader(context, GLES30.GL_FRAGMENT_SHADER, fragment, fragmentDefines)
-        val program = GLES30.glCreateProgram()
-        GLES30.glAttachShader(program, v)
-        GLES30.glAttachShader(program, f)
-        GLES30.glLinkProgram(program)
-        GLES30.glDeleteShader(v)
-        GLES30.glDeleteShader(f)
-        val ok = IntArray(1)
-        GLES30.glGetProgramiv(program, GLES30.GL_LINK_STATUS, ok, 0)
-        if (ok[0] == 0) {
-            val log = GLES30.glGetProgramInfoLog(program)
-            GLES30.glDeleteProgram(program)
-            throw IllegalStateException(log)
+        return linkPrograms(context, listOf(ProgramSpec(vertex!!, fragment!!, fragmentDefines ?: "")))[0]
+    }
+
+    fun linkPrograms(context: Context?, programs: List<ProgramSpec>): IntArray {
+        if (programs.isEmpty()) return IntArray(0)
+        val parallel = GLES30.glGetString(GLES30.GL_EXTENSIONS)?.contains(PARALLEL_EXTENSION) == true
+        val status = IntArray(1)
+        val vertex = IntArray(programs.size)
+        val fragment = IntArray(programs.size)
+        val linked = IntArray(programs.size)
+        try {
+            for (i in programs.indices) {
+                vertex[i] = compileShader(context, GLES30.GL_VERTEX_SHADER, programs[i].vertex, "", parallel, status)
+                fragment[i] = compileShader(context, GLES30.GL_FRAGMENT_SHADER, programs[i].fragment, programs[i].fragmentDefines, parallel, status)
+            }
+            for (i in programs.indices) {
+                val program = GLES30.glCreateProgram()
+                linked[i] = program
+                GLES30.glAttachShader(program, vertex[i])
+                GLES30.glAttachShader(program, fragment[i])
+                GLES30.glLinkProgram(program)
+            }
+            if (parallel) {
+                while (true) {
+                    var pending = false
+                    for (program in linked) {
+                        GLES30.glGetProgramiv(program, COMPLETION_STATUS_KHR, status, 0)
+                        if (status[0] == 0) {
+                            pending = true
+                            break
+                        }
+                    }
+                    if (!pending) break
+                    try {
+                        Thread.sleep(1)
+                    } catch (interrupted: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        throw IllegalStateException("Shader link interrupted", interrupted)
+                    }
+                }
+            }
+            for (i in programs.indices) {
+                var failure: String? = null
+                if (parallel) {
+                    GLES30.glGetShaderiv(vertex[i], GLES30.GL_COMPILE_STATUS, status, 0)
+                    if (status[0] == 0) failure = GLES30.glGetShaderInfoLog(vertex[i])
+                    if (failure == null) {
+                        GLES30.glGetShaderiv(fragment[i], GLES30.GL_COMPILE_STATUS, status, 0)
+                        if (status[0] == 0) failure = GLES30.glGetShaderInfoLog(fragment[i])
+                    }
+                }
+                if (failure == null) {
+                    GLES30.glGetProgramiv(linked[i], GLES30.GL_LINK_STATUS, status, 0)
+                    if (status[0] == 0) failure = GLES30.glGetProgramInfoLog(linked[i])
+                }
+                if (failure != null) throw IllegalStateException(failure)
+            }
+            return linked
+        } catch (failure: Throwable) {
+            for (program in linked) if (program != 0) GLES30.glDeleteProgram(program)
+            throw failure
+        } finally {
+            for (shader in vertex) if (shader != 0) GLES30.glDeleteShader(shader)
+            for (shader in fragment) if (shader != 0) GLES30.glDeleteShader(shader)
         }
-        return program
     }
 
     fun texture(width: Int, height: Int, depth: Boolean, floating: Boolean): Int {

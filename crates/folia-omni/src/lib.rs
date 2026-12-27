@@ -24,6 +24,7 @@ use std::sync::Arc;
 
 use folia_core::{AudioQuality, ChorusRange, Lyrics, OnlineId, Track, UNLISTED_AUDIO_QUALITY_LEVELS};
 use folia_lyrics::{ChorusSource, resolve_chorus};
+use serde::{Deserialize, Serialize};
 
 pub use paging::{
     BodianCursor, bodian_search_page, kugou_search_page, netease_search_page, qishui_search_continues,
@@ -187,7 +188,7 @@ pub enum LoginState {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Account {
     pub id: String,
     pub nickname: String,
@@ -196,7 +197,7 @@ pub struct Account {
     pub vip: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum CollectionKind {
     Playlist,
     Album,
@@ -207,7 +208,7 @@ pub enum CollectionKind {
 }
 
 /// A playlist or an album on a platform, as a home card shows it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Collection {
     pub provider: String,
     pub id: String,
@@ -246,7 +247,7 @@ pub struct CollectionDetail {
 }
 
 /// The radio tab: personal FM, the daily songs and the recommended playlists (`getHomeFeed`).
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct RadioFeed {
     pub personal_fm: Vec<Track>,
     pub daily_songs: Vec<Track>,
@@ -256,7 +257,7 @@ pub struct RadioFeed {
 }
 
 /// Whose heading a shelf of the explore page carries: the platform's, or one the app names.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Shelf {
     DailySongs,
     DailyPlaylists,
@@ -264,13 +265,13 @@ pub enum Shelf {
     Block(String),
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ExploreEntry {
     Song(Track),
     Collection(Collection),
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ExploreSection {
     pub key: String,
     pub shelf: Shelf,

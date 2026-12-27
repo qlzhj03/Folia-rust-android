@@ -344,7 +344,7 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
     // Only the initial reveal may wait for artwork. A live Rhine scene keeps advancing Rust.
     @JvmOverloads  fun prepareArtwork(focusIndex:Int, ready:Runnable?, holdScene:Boolean = true) {
         worker!!.post({ if (closed) return@post
-            if (!texturesReady || program == 0 || tracks.isEmpty()) {
+            if (!texturesReady || composeProgram == 0 || tracks.isEmpty()) {
                 main.post((ready)!!)
                 return@post
             }
@@ -783,7 +783,7 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
             reset = pendingResetClock
             pendingResetClock = false
         }
-        if (!texturesReady || program == 0 || eglSurface === EGL14.EGL_NO_SURFACE || token != dataGeneration)
+        if (!texturesReady || composeProgram == 0 || eglSurface === EGL14.EGL_NO_SURFACE || token != dataGeneration)
         {
             lastMotionStep = 0
             main.post({ if (!closed && epoch == generation) listener!!.onFrameComplete(null, false) })
@@ -931,11 +931,8 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
         main.post({ if (!closed && textureOwner === owner) listener!!.onHdrReady(hdr) })
         android.util.Log.i("DailyHDR", if (hdrSurface) "FP16 scRGB output negotiated" else "SDR output fallback")
         EGL14.eglSwapInterval(display, 0) // No app-imposed swap cadence; the driver may apply its own constraints.
-        program = DailySpatialShaders.linkProgram(context, "shaders/daily_wall.vert", "shaders/daily_wall.frag")
         AlbumLyricsChip.upload(requireNotNull(context))
-        AlbumLyricsChip.configure(program)
-        for (name in arrayOf<String>("u_screen", "u_center", "u_radius", "u_pan", "u_zoom", "u_mode", "u_header", "u_scroll", "u_dark", "u_accent", "u_covers", "u_previews", "u_layer", "u_lift_rect", "u_lift_mix", "u_lift_radius", "u_linear_output")) locations[name] = GLES30.glGetUniformLocation(program, name)
-        locations["u_cover_blend[0]"] = GLES30.glGetUniformLocation(program, "u_cover_blend[0]")
+        program = 0
         val ids = IntArray(1)
         GLES30.glGenBuffers(1, ids, 0)
         instanceBuffer = ids[0]
@@ -966,10 +963,16 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
         resetAssets()
-        blurProgram = DailySpatialShaders.linkProgram(context, "shaders/daily_fullscreen.vert", "shaders/daily_depth_blur.frag")
-        composeProgram = DailySpatialShaders.linkProgram(context, "shaders/daily_fullscreen.vert", "shaders/daily_depth_compose.frag")
-        downsampleProgram = DailySpatialShaders.linkProgram(context, "shaders/daily_fullscreen.vert", "shaders/daily_context_downsample.frag")
-        contextBlurProgram = DailySpatialShaders.linkProgram(context, "shaders/daily_fullscreen.vert", "shaders/daily_context_gaussian.frag")
+        val linked = DailySpatialShaders.linkPrograms(context, listOf(
+            DailySpatialShaders.ProgramSpec("shaders/daily_fullscreen.vert", "shaders/daily_depth_blur.frag"),
+            DailySpatialShaders.ProgramSpec("shaders/daily_fullscreen.vert", "shaders/daily_depth_compose.frag"),
+            DailySpatialShaders.ProgramSpec("shaders/daily_fullscreen.vert", "shaders/daily_context_downsample.frag"),
+            DailySpatialShaders.ProgramSpec("shaders/daily_fullscreen.vert", "shaders/daily_context_gaussian.frag")
+        ))
+        blurProgram = linked[0]
+        composeProgram = linked[1]
+        downsampleProgram = linked[2]
+        contextBlurProgram = linked[3]
         downsampleImage = GLES30.glGetUniformLocation(downsampleProgram, "u_image")
         downsampleTexel = GLES30.glGetUniformLocation(downsampleProgram, "u_texel")
         contextImage = GLES30.glGetUniformLocation(contextBlurProgram, "u_image")
@@ -1457,7 +1460,16 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
         composeTo(0, 0, 0)
         drawLifted(0, 0, 0)
     }
+    private fun ensureWallProgram() {
+        if (program != 0) return
+        val linked = DailySpatialShaders.linkProgram(context, "shaders/daily_wall.vert", "shaders/daily_wall.frag")
+        program = linked
+        AlbumLyricsChip.configure(program)
+        for (name in arrayOf<String>("u_screen", "u_center", "u_radius", "u_pan", "u_zoom", "u_mode", "u_header", "u_scroll", "u_dark", "u_accent", "u_covers", "u_previews", "u_layer", "u_lift_rect", "u_lift_mix", "u_lift_radius", "u_linear_output")) locations[name] = GLES30.glGetUniformLocation(program, name)
+        locations["u_cover_blend[0]"] = GLES30.glGetUniformLocation(program, "u_cover_blend[0]")
+    }
     private fun bindWall() {
+        ensureWallProgram()
         GLES30.glUseProgram(program)
         GLES30.glUniform4fv(locations.getValue("u_cover_blend[0]"), coverBlend.size / 4, coverBlend, 0)
         GLES30.glUniform1f(locations.getValue("u_linear_output"), (0).toFloat())
@@ -1521,44 +1533,17 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
             for (phase in 0..2)
             {
                 if (!SpatialNative.dailySpatialStep(warmState, .25f, width / density, height / density, (sceneBytes)!!)) throw IllegalStateException("Daily warm scene failed")
-                sceneFloats!!.position(0)
-                sceneFloats.get(frame)
-                frame[1] = phase * .5f
-                sceneBytes.putFloat(4, frame[1])
-                // A one-song catalogue now repeats spatially; warm just the nearest instance.
-                frame[16] = 1f
-                sceneBytes.putFloat(16 * 4, 1f)
-                bindingInts!!.clear()
-                bindingInts.put(0).put(if (phase == 0) 1 else 0).put(0).put(if (phase == 1) 1 else 0).put(-0xac9480)
-                frame[DailySpatialProtocol.RHINE] = 0f
-                sceneBytes.putFloat(DailySpatialProtocol.RHINE * 4, (0).toFloat())
-                renderScene(1, true)
             }
-            // Establish the portrait visible set before targeting its long-press owner.
-            SpatialNative.dailySpatialStep(warmState, (0).toFloat(), min(width, height) / density, max(width, height) / density, (sceneBytes)!!)
             sceneFloats!!.position(0)
             sceneFloats.get(frame)
-            SpatialNative.dailySpatialCommand(warmState, 15, frame[39].toInt(), (0).toFloat(), (0).toFloat())
-            SpatialNative.dailySpatialStep(warmState, .25f, min(width, height) / density, max(width, height) / density, (sceneBytes))
-            sceneFloats.position(0)
-            sceneFloats.get(frame)
+            // A one-song catalogue now repeats spatially; warm just the nearest instance.
             frame[16] = 1f
-            sceneBytes.putFloat(16 * 4, 1f)
+            sceneBytes!!.putFloat(16 * 4, 1f)
+            frame[DailySpatialProtocol.RHINE] = 1f
+            sceneBytes.putFloat(DailySpatialProtocol.RHINE * 4, (1).toFloat())
             bindingInts!!.clear()
             bindingInts.put(0).put(1).put(0).put(1).put(-0xac9480)
-            frame[ACTION + 27] = 0f
-            sceneBytes.putFloat((ACTION + 27) * 4, (0).toFloat())
             renderScene(1, true)
-            frame[ACTION + 27] = 1f
-            frame[ACTION + 23] = 0f
-            sceneBytes.putFloat((ACTION + 27) * 4, (1).toFloat())
-            sceneBytes.putFloat((ACTION + 23) * 4, (0).toFloat())
-            renderScene(1, true)
-            if (width >= height) {
-                frame[DailySpatialProtocol.RHINE] = 0f
-                sceneBytes.putFloat(DailySpatialProtocol.RHINE * 4, (0).toFloat())
-                renderScene(1, true)
-            }
         }
 
         finally
