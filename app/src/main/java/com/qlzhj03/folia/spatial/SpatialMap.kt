@@ -652,23 +652,24 @@ private class MapController(context: Context,source: (String)->ByteArray?,initia
         syncPlaybackLayout()
     }
     fun openCollection(cell: Int,item: SpatialItem) {
-        entry?.let { current ->
-            if(current.item.key==item.key) {
-                if (current.parentRestored) { command(31); current.parentRestored = false }
-                current.openRequested=true
-                return
-            }
-            if (current.openRequested) return
-            // A new card can take ownership while the old card is still folding away.
-            resumeReturningMap()
-        }
+        val returningEntry = entry
+        if (returningEntry?.openRequested == true) return
+        // A tap while the previous card is folding away always takes ownership of the wall
+        // through a new entry, even when it lands on the same card. Reusing the returning
+        // entry in place would leave its old return state attached and skip the
+        // collectionStateChanged / preload / resetClock steps of a fresh open.
+        val resumeProgress = returningEntry?.progress
+        if (returningEntry != null) resumeReturningMap()
         main.removeCallbacks(longPress);main.removeCallbacks(tick);scheduled=false
         if(inFlight) {pendingOpen=cell to item;return}
         val bounds=collectionBounds(frame,cell,density,width,height)
         actions().preload(item)
         // Queue the bookmark before any playback/catalogue changes under the child scene.
         SpatialNative.dailySpatialCommand(state,31,0,0f,0f)
-        entry=CollectionEntry(item,bounds,if(rhineScene) 1 else 2,collectionCorners(frame,cell,density,bounds),width,height)
+        entry=CollectionEntry(
+            item,bounds,if(rhineScene) 1 else 2,collectionCorners(frame,cell,density,bounds),
+            width,height,initialProgress=resumeProgress?.coerceIn(0f,1f) ?: 0f,
+        )
         retainedEntry=entry
         lastTap=0;resetClock=true
     }
@@ -687,18 +688,17 @@ private class MapController(context: Context,source: (String)->ByteArray?,initia
             return
         }
         // Off-screen playlist: open via centered fade/scale morph without stale card corners.
-        entry?.let { current ->
-            if (current.item.key == item.key) {
-                current.openRequested = true
-                return
-            }
-            if (current.openRequested) return
-            resumeReturningMap()
-        }
+        val returningEntry = entry
+        if (returningEntry?.openRequested == true) return
+        val resumeProgress = returningEntry?.progress
+        if (returningEntry != null) resumeReturningMap()
         actions().preload(item)
         val fallback = androidx.compose.ui.geometry.Rect(0f, 0f, 1f, 1f)
         val corners = listOf(fallback.topLeft, fallback.topRight, fallback.bottomRight, fallback.bottomLeft)
-        entry = CollectionEntry(item, fallback, if (rhineScene) 1 else 2, corners, 0, 0, initialProgress = 0f).apply {
+        entry = CollectionEntry(
+            item, fallback, if (rhineScene) 1 else 2, corners, 0, 0,
+            initialProgress = resumeProgress?.coerceIn(0f, 1f) ?: 0f,
+        ).apply {
             parentRestored = true
         }
         retainedEntry = entry
