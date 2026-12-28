@@ -233,6 +233,9 @@ android {
     }
     packaging {
         jniLibs {
+            // Compress libfolia_bridge.so in the APK; Android extracts it on install.
+            // Cuts the release download roughly in half at the cost of extracted install size.
+            useLegacyPackaging = true
             excludes += excludedAbis.map { "lib/$it/**" }.toSet()
         }
     }
