@@ -38,7 +38,7 @@ description: Write, review, and lint Rust using official Rust guidance and proje
 - 根 `Cargo.toml` 包含 `folia-render`；
 - `AGENTS.md` 提及 Folia。
 
-满足时读取 [references/folia-rust-android.md](references/folia-rust-android.md) 并执行其中规则；若它与当前 `AGENTS.md` 不一致，以当前 `AGENTS.md` 和 `docs/cross-platform.md` 原文为准。不满足时不得把 Folia 禁令或构建命令套到其他 Rust 项目。
+满足时读取 [references/folia-rust-android.md](references/folia-rust-android.md) 并执行其中规则；若它与当前 `AGENTS.md` 不一致，以当前 `AGENTS.md` 和 `README.md` 架构概览 原文为准。不满足时不得把 Folia 禁令或构建命令套到其他 Rust 项目。
 
 ### 3. 编写或修改代码
 

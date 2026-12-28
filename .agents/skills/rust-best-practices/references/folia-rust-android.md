@@ -1,6 +1,6 @@
 # Folia-rust-android 项目约束覆盖
 
-仅在 SKILL.md 所述 Folia 标识匹配时加载。本文是快照；执行前重读仓库根 `AGENTS.md` 与 `docs/cross-platform.md`，原文更新时以原文为准。
+仅在 SKILL.md 所述 Folia 标识匹配时加载。本文是快照；执行前重读仓库根 `AGENTS.md` 与 `README.md` 架构概览，原文更新时以原文为准。
 
 ## 1. Rust 代码硬禁令
 

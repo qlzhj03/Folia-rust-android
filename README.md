@@ -1,178 +1,230 @@
 # Folia-rust-android
 
-**把墙上的歌词，装进口袋。**
+> Rust 核心库 + Android 壳应用，把 Folia 的歌词与音乐体验带到 Android。
 
-Folia-rust-android 是 Folia 的手机原生实现：页面按竖屏与单手操作重新设计，业务与渲染核心在 `crates/` 中独立维护，由 Kotlin / Jetpack Compose 与原生渲染接入。
+## 徽章
 
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-c2410c)](LICENSE)
-[![Rust 1.100.1](https://img.shields.io/badge/rust-1.100.1-b7410e?logo=rust)](rust-toolchain.toml)
-[![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3ddc84?logo=android)](app/build.gradle.kts)
+[![License](https://img.shields.io/badge/license-AGPL--3.0-c2410c)](LICENSE)
+[![Rust](https://img.shields.io/badge/rust-1.100.1-b7410e?logo=rust)](rust-toolchain.toml)
+[![Android](https://img.shields.io/badge/Android-8.0%2B-3ddc84?logo=android)](gradle/libs.versions.toml)
+[![CI](https://github.com/qlzhj03/Folia-rust-android/actions/workflows/ci.yml/badge.svg)](https://github.com/qlzhj03/Folia-rust-android/actions/workflows/ci.yml)
+[![Build](https://github.com/qlzhj03/Folia-rust-android/actions/workflows/build.yml/badge.svg)](https://github.com/qlzhj03/Folia-rust-android/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/qlzhj03/Folia-rust-android)](https://github.com/qlzhj03/Folia-rust-android/releases)
 
-## 功能
+## 项目简介
 
-- 本地音乐扫描、资料库、播放队列与均衡器 / 音效
-- 后台播放、通知栏与 Media3 媒体会话
-- 3D 封面墙首页（歌单 / 电台 / 探索 / 专辑 / 本地 / 搜索）
-- 莫奈歌词页：wgpu 海报、封面与频谱，原生逐字歌词与弹簧滚动
-- 在线平台：网易云、酷狗、QQ 音乐、波点
-- 应用内签名远程更新（Ed25519 + SHA-256，更新源可配置）
-- 多语言：简体中文、繁體中文、English
-- 其余歌词样式的安卓页面入口（开发中）
+Folia-rust-android 是 [Folia](https://github.com/chthollyphile/folia) 的 Android 原生移植，采用 **Rust 核心 + UniFFI/JNI 桥接 + Kotlin/Compose 外壳**。
 
-## 技术栈
+- **Rust 核心**：本地扫描与 SQLite 资料库、歌词解析、播放与音频输出、在线平台、设置存储、i18n、wgpu 渲染与空间墙、更新校验与诊断。
+- **Android 壳**：Jetpack Compose 页面、Media3 媒体会话与通知栏、后台播放、权限、应用内安装更新、Android GLSL 渲染接入。
+- **核心特性**：本地/在线播放（网易云、酷狗、QQ 音乐、波点）、3D 封面墙、莫奈歌词页、逐字歌词、多语言、签名更新。
 
-| 层 | 选型 |
+## 架构概览
+
+```mermaid
+flowchart LR
+    App["Android 壳（app/）"] --> Bridge["桥接层（folia-bridge：UniFFI + JNI）"]
+    Bridge --> Core["Rust 核心（crates/）"]
+    Core --> App
+```
+
+**架构约定（硬性约束）**：
+
+- 业务逻辑只写在 `crates/`；Kotlin 只负责 UI、Compose 状态与 Android 系统交互。
+- UniFFI 接口不得出现 Android 类型（`Context`、`Surface`、`Bitmap` 等），路径以字符串传入。
+- `jni` / `ndk` / `ndk-context` 依赖及代码必须用 `target_os = "android"` 条件隔离；共享 crate 至少可面向桌面 Linux 构建。
+- 共享渲染只依赖 wgpu 与窗口句柄，不引用 Android 控件或 Skia `Canvas`。
+- 音频输出按 target 分流（Android 用 AAudio，桌面用 `cpal`），播放状态机平台无关。
+- 新增依赖需检查跨平台性；除现有 `keyring`、`cryoglyph` 本地补丁外，不新增单平台全局 `[patch]`。
+- 后台播放与系统集成由原生壳通过 UniFFI 方法与回调调用核心。
+
+**调用流程**：启动时调用 `FoliaBridge.initialize(files_dir, cache_dir)` → UI 通过 UniFFI 发起扫描/搜索/播放/更新并读取 `*Snapshot` → 渲染页通过 JNI 传入 Surface、尺寸与输入事件，由 Rust 执行 wgpu 渲染。
+
+## 目录结构
+
+| 目录 | 职责 |
 |---|---|
-| 页面 | Kotlin 2.5 + Jetpack Compose |
-| 桥接 | UniFFI 0.33.0（业务与歌词数据）、JNI（上下文、Surface、逐帧渲染、输入和动画内核） |
-| 歌词渲染 | TextureView + wgpu 27 / iced 子 crate / WGSL，原生 Canvas / Skia 文字 |
-| 核心 | Rust 1.100.1 |
-| 构建 | Gradle 9.9.3 + AGP 9.5.3，JDK 25，cargo-ndk 4.1.2，NDK 30.0.16248370 |
-| 系统版本 | minSdk 26（Android 8.0）/ targetSdk 37 / compileSdk 37.2，仅支持 64 位 `arm64-v8a` / `x86_64` |
+| `app/` | Android 壳：Kotlin/Compose 页面、Media3、音频、资源与 Java 辅助代码 |
+| `crates/folia-bridge/` | UniFFI 导出层与 Android JNI 层 |
+| `crates/folia-bindgen/` | 宿主机 Kotlin 绑定生成器 |
+| `crates/folia-core/`、`folia-store/`、`folia-i18n/` | 公共类型、设置持久化、多语言文案 |
+| `crates/folia-library/`、`folia-lyrics/` | 本地资料库、歌词解析与排版 |
+| `crates/folia-omni/` | 在线平台门面与 provider |
+| `crates/folia-player/` | 解码、重采样、分析、音频输出（cpal / AAudio） |
+| `crates/folia-render/`、`folia-spatial/`、`folia-visualizer/` | wgpu 渲染、空间墙与歌词动画样式 |
+| `crates/cryoglyph/`、`keyring/`、`salam-lyricchain/` | 本地 patch 与原生歌词动画内核 |
+| `tools/` | Waydroid 调试脚本、宿主机运动回归、发布清单工具 |
+| `.github/workflows/` | CI 与发布工作流 |
 
-## 文档
+## 环境要求
 
-- [跨平台开发硬性规定](docs/cross-platform.md)
+| 项 | 要求 |
+|---|---|
+| Rust | 1.100.1，含 `aarch64-linux-android` / `x86_64-linux-android` target |
+| Android SDK / NDK | Platform 37.2、Build-Tools 37.0.0、NDK 30.0.16248370 |
+| JDK / Gradle | JDK 25、Gradle 9.9.3、AGP 9.5.3、Kotlin 2.5.0 |
+| cargo-ndk | 4.1.2 |
+| 其他 | 宿主机需 `pkg-config`、`libasound2-dev`；可选 `sccache` |
+| 系统范围 | minSdk 26（Android 8.0），targetSdk 37 / compileSdk 37.2 |
+| 支持 ABI | 仅 64 位：`arm64-v8a`（默认）、`x86_64` |
 
-## 构建
-
-准备 JDK 25、Rust 1.100.1（含目标 Android 架构 stdlib）、cargo-ndk 4.1.2，以及 Android SDK 37.2、build-tools 37.0.0、NDK 30.0.16248370。
-
-参考[配置模板](local.properties.example)填写 `local.properties` 中的 SDK 路径和签名信息；Android Studio 的 Gradle JDK 选择 25。
-
-### ABI 选择
-
-仅支持 64 位 ABI：`arm64-v8a`（真机，默认）和 `x86_64`（Waydroid / x86_64 模拟器）。支持以下优先级指定（从高到低）：
-
-1. 命令行：`-Pfolia.abi=arm64-v8a` 或 `-Pfolia.abi=x86_64`
-2. `local.properties` 中的 `folia.abi=...`（适合在 x86_64 电脑上固定写 `x86_64`，打真机包时用 `-Pfolia.abi=arm64-v8a` 覆盖）
-3. 都未指定时默认 `arm64-v8a`
-
-`rust-toolchain.toml` 已声明这两个 Android target，rustup 会自动补齐对应的 std。
-
-### Release 签名（不回退 debug 签名）
-
-`assembleRelease` 必须配置完整签名，缺失时会在 Rust 编译前直接报错，避免混入 debug 签名导致覆盖安装失败、Android Keystore 数据丢失或应用内更新签名校验失败。可本地生成一个长期保存的测试/发布 keystore：
+## 快速开始
 
 ```bash
-mkdir -p key
-keytool -genkeypair -v -keystore key/folia-rust.jks -alias folia-rust -keyalg RSA -keysize 4096 -validity 10000
-```
+# 1. 克隆并建分支
+git clone https://github.com/qlzhj03/Folia-rust-android.git && cd Folia-rust-android
+git checkout -b feat/my-change
 
-然后在 `local.properties` 填入 `RELEASE_STORE_FILE=key/folia-rust.jks`、`RELEASE_STORE_PASSWORD`、`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD`。CI 发布通过 Secrets（`ANDROID_KEYSTORE_BASE64` 及三个密码变量）注入，缺失时构建直接失败。
+# 2. 初始化依赖：安装工具链，复制模板并填写 sdk.dir（及 release 签名）
+cp local.properties.example local.properties
+sudo apt-get install -y pkg-config libasound2-dev   # 仅宿主机 clippy/测试需要
 
-### 发布与更新通道
-
-参照 [Folia 桌面版](https://github.com/chthollyphile/folia) 的发布方式，版本单一来源于根目录 `folia-release`（单行 `A.B.C`），由 `.github/workflows/build.yml` 分阶段校验、构建、发布：
-
-| 通道 | 面向对象 | 触发方式 | Release 形态 |
-| --- | --- | --- | --- |
-| Realeco | 正式版 | `main` 上提交信息为 `release: vA.B.C` 且同时修改 `folia-release` 为 `A.B.C` | 草稿 Release，维护者在 GitHub 手动公开 |
-| Limo | Nightly 预发布 | 每日定时或手动运行 Build（channel 选 `prerelease`） | 滚动 `limo` 预发布，包含两个 ABI 的 APK |
-
-- 自动正式版触发时，`folia-release` 必须是纯 `A.B.C`，并与完整提交信息 `release: vA.B.C` 严格一致；工作流会校验版本高于已公开的正式版，构建两个 ABI 后创建草稿 Release。
-- 手动运行 Build 可指定 `version` 与 `channel`：正式版仍执行版本校验并创建草稿；预发布按 `A.B.C-beta.N` 或 `A.B.C-rc.N` 生成 `v<版本>` 并直接发布预发布，或用于从任意分支构建验证包。
-- 发布说明由 `.github/release-draft-template.md` / `.github/release-candidate-template.md` 生成；APK 文件名形如 `folia-<版本>-android-arm64.apk` 与 `folia-<版本>-android-x86_64.apk`。
-- 发布构建仍要求配置签名 Secrets（`ANDROID_KEYSTORE_BASE64`、`RELEASE_STORE_PASSWORD`、`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD`），缺配置直接失败。
-
-### 应用内更新与签名清单
-
-应用内「检查更新」默认从本项目 GitHub Releases 读取签名清单：
-
-| 频道 | 默认清单地址 | 说明 |
-| --- | --- | --- |
-| 正式版（Stable） | `https://github.com/qlzhj03/Folia-rust-android/releases/latest/download/latest.json` | 指向最新已公开的正式 Release；草稿需手动公开后才会被 `latest` 命中 |
-| 内测版（Beta） | `https://github.com/qlzhj03/Folia-rust-android/releases/download/limo/latest.json` | 指向滚动更新的 `limo` 预发布 |
-
-更新源 `OFFICIAL` 与 `GITHUB` 默认都使用上表地址。需要自建更新源时，可设置环境变量覆盖（运行时优先，其次编译期；仅接受 HTTPS）：
-
-```bash
-# 构建时注入自定义清单地址（Gradle 调用 cargo 时会继承环境变量）
-FOLIA_UPDATE_URL=https://updates.example.com/latest.json ./gradlew assembleRelease -Pfolia.abi=arm64-v8a
-# 只覆盖 OFFICIAL 更新源
-FOLIA_OFFICIAL_UPDATE_URL=https://updates.example.com/official/latest.json ./gradlew assembleRelease -Pfolia.abi=arm64-v8a
-```
-
-自定义服务需同时提供清单 `latest.json` 与签名 `latest.json.sig`：签名是对**清单原始字节**的标准 Base64 Ed25519 签名（64 字节），由 `crates/folia-bridge/src/updater.rs` 中的 `PUBLIC_KEY` 校验。清单格式如下，两个 ABI 的 APK URL、SHA-256、大小及 `version` / `published_at` / `notes` 均包含在签名保护范围内：
-
-```json
-{
-  "version": "0.1.3",
-  "published_at": "2026-01-01T00:00:00Z",
-  "notes": { "zh-CN": "更新说明", "en": "Release notes" },
-  "targets": {
-    "android-arm64": {
-      "url": "https://github.com/qlzhj03/Folia-rust-android/releases/download/v0.1.3/folia-0.1.3-android-arm64.apk",
-      "sha256": "<64 位小写十六进制>",
-      "size": 12345678
-    },
-    "android-x86_64": {
-      "url": "https://github.com/qlzhj03/Folia-rust-android/releases/download/v0.1.3/folia-0.1.3-android-x86_64.apk",
-      "sha256": "<64 位小写十六进制>",
-      "size": 12345678
-    }
-  }
-}
-```
-
-发布工作流会在 `publish` 阶段生成 `latest.json` 并用仓库 Secret `FOLIA_UPDATE_SIGNING_KEY` 签名产出 `latest.json.sig`，与 APK 一并上传到 Release。该 Secret 必须与 `updater.rs` 的 `PUBLIC_KEY` 配对，缺失或与公钥不匹配时工作流会直接失败并给出明确错误，不会上传未签名清单或跳过验签。私钥只保存在 GitHub Secrets 中，不要提交进仓库。
-
-如需轮换更新签名密钥，可用 Node 生成新的 Ed25519 密钥对，把私钥（PKCS#8 DER 的 Base64）设为 `FOLIA_UPDATE_SIGNING_KEY`，并把公钥原始 32 字节写入 `updater.rs` 的 `PUBLIC_KEY`（同时更新 `tools/shared/signUpdateManifest.cjs` 中的期望公钥）：
-
-```bash
-node -e '
-const c = require("crypto");
-const { publicKey, privateKey } = c.generateKeyPairSync("ed25519");
-console.log("FOLIA_UPDATE_SIGNING_KEY=" + privateKey.export({ format: "der", type: "pkcs8" }).toString("base64"));
-const spki = publicKey.export({ format: "der", type: "spki" });
-console.log("PUBLIC_KEY=" + spki.subarray(-32).toString("hex"));
-'
-```
-
-### 日常开发：Waydroid x86_64 debug（Arch Linux）
-
-推荐日常开发在 Waydroid 中跑原生 `x86_64` debug 包（不要让 Waydroid 通过转译跑 arm64 包），发布前再用 arm64 release 包上真机验收：
-
-```bash
-# 1. 宿主机快速预检（纯 Rust 逻辑改动优先跑这个）
-cargo test -p folia-bridge
+# 3. 宿主机检查 Rust 核心
 cargo clippy --workspace --all-targets -- -D warnings
 
-# 2. 自动连接 Waydroid、编译 x86_64 debug 并只安装到 Waydroid（不影响已连接的真机）
-./tools/dev-waydroid.sh
+# 4. 构建 Android 壳（Gradle 自动编译 Rust 并生成绑定）
+./gradlew assembleDebug
+./gradlew assembleRelease -Pfolia.abi=arm64-v8a     # 真机 release，需完整签名
+./gradlew assembleDebug -Pfolia.abi=x86_64         # Waydroid / x86_64 模拟器
 
-# 安装后启动应用，或同时跟随 logcat
-./tools/dev-waydroid.sh --launch
-./tools/dev-waydroid.sh --launch --logcat
+# 5. 安装运行
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+./tools/dev-waydroid.sh --launch                    # 仅安装到 Waydroid
 ```
 
-脚本优先使用 Waydroid 1.6+ 自带的 `waydroid adb connect`，失败时回退扫描 `waydroid0` 桥接网段并 `adb connect <ip>:5555`，再通过 `adb -s <serial> install -r` 精准安装。
-
-若 `waydroid status` 长期显示 `IP address: UNKNOWN` 或容器内能发 DHCP 却拿不到地址，先检查宿主机防火墙：若启用了 **UFW**，其默认 `INPUT`/`FORWARD` DROP 会拦截 `waydroid0` 的 DHCP（67 端口）与转发上网流量（`waydroid-net` 的 nftables accept 无法覆盖 UFW 链）。执行以下持久化放行规则即可：
-
-```bash
-sudo ufw allow in on waydroid0
-sudo ufw route allow from 192.168.240.0/24
-sudo ufw route allow to 192.168.240.0/24
+```kotlin
+// 6. 最小示例：启动时初始化一次，生成的绑定勿手改
+val bridge = FoliaBridge.initialize(filesDir.absolutePath, cacheDir.absolutePath)
+val version = bridge.version()
+val title = bridge.text("zh-CN", "app.name")
+bridge.startScan()
+val scan = bridge.scanSnapshot()
 ```
 
-若 `adb connect` 提示未授权（`unauthorized`）且容器内未弹出授权框，可将宿主机 `~/.android/adbkey.pub` 追加到容器 `/data/misc/adb/adb_keys`（权限 `0660`、属主 `1000:2000`）。
-
-### 真机 Release 验收
-
-真机验收应使用与发布一致的 `arm64-v8a` release 包（含 LTO、R8、资源压缩与 `panic = "abort"`），重点验证 Waydroid 无法覆盖的部分：
-
-- 音频 HAL、后台播放与 Doze 限制、音频焦点、蓝牙延迟与 MediaSession 锁屏控制
-- 真机 GPU 驱动渲染（wgpu / Vulkan / GLES）、高刷屏帧率、刘海屏 insets 与软键盘
-- 与发布版一致的签名覆盖安装及应用内更新
+## 构建说明
 
 ```bash
+# Rust 交叉编译（Gradle 自动执行；release 加 --release）
+cargo ndk -t arm64-v8a --platform 26 build --locked -p folia-bridge --lib
+
+# 产物：target/<target>/<profile>/libfolia_bridge.so（未 strip，供 UniFFI 读元数据）
+# Gradle 复制并 strip 到 app/build/rustJni/<variant>/<abi>/，再生成 Kotlin 绑定并打包
+
+# ABI 优先级：-Pfolia.abi > local.properties 的 folia.abi > 默认 arm64-v8a
 ./gradlew assembleRelease -Pfolia.abi=arm64-v8a
+
+# Release 必须配置完整签名，缺失直接失败，不回退 debug 签名
+# RELEASE_STORE_FILE / RELEASE_STORE_PASSWORD / RELEASE_KEY_ALIAS / RELEASE_KEY_PASSWORD
+
+# 一键调试脚本（x86_64 Linux + Waydroid）
+./tools/dev-waydroid.sh [--launch] [--logcat]
 ```
 
-Windows 使用 `.\gradlew.bat assembleRelease`；普通调试构建将任务改为 `assembleDebug`。
+## JNI / FFI 接口说明
 
-## 致谢
+```kotlin
+// UniFFI：业务与状态（包名 com.qlzhj03.folia.bridge），异步接口用 begin_* + *Snapshot 轮询
+val bridge = FoliaBridge.initialize(filesDir, cacheDir)
+bridge.startScanWith(scanAll = true, minDurationSecs = 0, magicScan = false)
+val snapshot = bridge.scanSnapshot()                  // 扫描进度
+val status = bridge.status()                          // 播放状态
+bridge.beginUpdateCheck(UpdateSource.Official, UpdateChannel.Stable, "0.1.5", "arm64-v8a", "zh-CN")
+```
 
-- **[Folia](https://github.com/chthollyphile/folia-major)**，作者 chthollyphile。参考项目，界面与交互灵感来源。
-- 各平台协议的参考实现：[NeteaseCloudMusicApi Enhanced](https://github.com/qlzhj03/api-enhanced)、[KuGouMusicApi](https://github.com/MakcRe/KuGouMusicApi)、[qq-music-api](https://github.com/yakult-green-tea/qq-music-api)、[bodian-music-api](https://github.com/Mintcolour/bodian-music-api)。
+```rust
+// JNI：仅 Android 专属层（#[cfg(target_os = "android")]），处理 Context / Surface / 输入
+// AndroidContext_nativeInit、MonetView_attach / drawFrame / detach / pointer
+// 跨 FFI 参数按值复制；FoliaBridge 可跨线程共享；attach / detach 必须成对调用
+// 错误统一走 BridgeError（InvalidDirectory / Library / Playback / Online 等），由 UniFFI 映射
+```
+
+## 配置项
+
+| 名称 | 位置 | 说明 / 默认值 |
+|---|---|---|
+| `sdk.dir` | `local.properties` | Android SDK 路径；回退 `ANDROID_HOME` / `ANDROID_SDK_ROOT` |
+| `folia.abi` | Gradle 属性 / `local.properties` | `arm64-v8a`（默认）或 `x86_64` |
+| `folia.versionName` / `folia.versionCode` | `-P` 属性 | 覆盖版本；默认取 `folia-release` 并推导 |
+| `rust.cargo` / `rust.path` / `rust.libclang` / `rust.sccache` | `local.properties` | Cargo、PATH、libclang、sccache 覆盖；自动探测 |
+| `RELEASE_*` 四项 | 属性 / 环境变量 / `local.properties` | Release 签名；缺失时 release 构建失败 |
+| `FOLIA_LOG` | 环境变量 | Rust 日志过滤规则 |
+| `FOLIA_UPDATE_URL` / `FOLIA_OFFICIAL_UPDATE_URL` | 环境变量 | 覆盖更新清单地址（仅 HTTPS） |
+
+依赖与 SDK/NDK 版本集中在 `gradle/libs.versions.toml`。更新源默认正式版 `releases/latest/download/latest.json`、内测版 `releases/download/limo/latest.json`，附 `.sig` 做 Ed25519 验签并校验 APK SHA-256 与大小。
+
+## 功能说明
+
+- 本地多目录扫描、SQLite 资料库、标签/封面/歌词读取与重命名；队列、循环、音量、低频增强与低功耗音频。
+- 在线平台（网易云、酷狗、QQ 音乐、波点）登录、搜索、首页、歌单/专辑、每日推荐与电台。
+- LRC/TTML/VTT 解析、逐字歌词、莫奈歌词页、3D 封面墙、多语言与深色主题。
+- Media3 通知栏/锁屏控制、后台播放、应用内签名更新、诊断日志与崩溃记录。
+
+权限：`INTERNET`、`ACCESS_NETWORK_STATE`、`MODIFY_AUDIO_SETTINGS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MEDIA_PLAYBACK`、`POST_NOTIFICATIONS`、`MANAGE_EXTERNAL_STORAGE`（≤ API 29 用 `READ_EXTERNAL_STORAGE`）、`WAKE_LOCK`、`REQUEST_INSTALL_PACKAGES`。
+
+## 开发与调试
+
+```bash
+# Rust 日志：FOLIA_LOG=debug；日志写入诊断目录并可在应用内导出
+FOLIA_LOG=debug ./gradlew assembleDebug
+
+# Logcat / Waydroid
+adb logcat --pid=$(adb shell pidof -s com.qlzhj03.folia)
+./tools/dev-waydroid.sh --launch --logcat
+
+# 检查 JNI 符号与 APK 内 .so
+nm -D target/aarch64-linux-android/debug/libfolia_bridge.so | grep Java_
+unzip -l app/build/outputs/apk/debug/app-debug.apk | grep libfolia_bridge
+```
+
+常见问题：SDK 路径缺失配置 `sdk.dir` / `ANDROID_HOME`；宿主机缺 ALSA 安装 `libasound2-dev`；找不到 NDK/libclang 检查 NDK 版本或设置 `LIBCLANG_PATH`；Waydroid 必须用 `x86_64` 原生包，无 IP 检查 UFW 是否放行 `waydroid0`。
+
+## 测试
+
+```bash
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+python3 tools/check-collection-motion.py   # 其余 check-*.py 同理，需 Gradle 缓存
+```
+
+Android 桥接 clippy 同 CI（需 NDK 与 `LIBCLANG_PATH`）：`cargo ndk -t arm64-v8a --platform 26 clippy -p folia-bridge -- -D warnings`。暂无 Android 仪器测试。
+
+## 打包与发布
+
+```bash
+./gradlew assembleRelease -Pfolia.abi=arm64-v8a  # app/build/outputs/apk/release/app-release.apk
+```
+
+版本来自根目录 `folia-release`（单行 `A.B.C`）。`release: vA.B.C` 提交到 `main` 且同步修改 `folia-release` 时触发 Realeco 正式版草稿 Release；每日定时或手动触发 Limo 预发布。发布需配置签名与 `FOLIA_UPDATE_SIGNING_KEY` Secrets，并上传 `latest.json` / `latest.json.sig`。
+
+## CI/CD
+
+- `ci.yml`：push `main`/`test-*` 与 PR 运行 `cargo fmt --check`、宿主机 clippy 与 arm64 桥接 clippy。
+- `build.yml`：push `main`、每日定时与手动触发，阶段为 `validate-release` → `build`（`arm64-v8a` / `x86_64` 矩阵）→ `publish`。
+- 产物以 Actions Artifact 归档并记录大小/SHA-256，Publish 阶段上传 GitHub Release。
+
+## 常见问题 FAQ
+
+- **Release 签名缺失？** 必须配置完整四项签名，禁止回退 debug 签名。
+- **ABI 报错？** 仅支持 `arm64-v8a` / `x86_64`，真机用前者，Waydroid 用后者。
+- **JNI 找不到符号？** 检查 ABI、`.so` 是否打入 APK，以及 `Java_*` 符号是否存在。
+- **更新验签失败？** 确认 HTTPS、`.sig` 存在且签名私钥与内置公钥配对。
+
+## 贡献指南
+
+开分支提 PR，不直接推 `main`。Rust 禁止 `unwrap` / `expect` / `panic` / `dbg!` / `println!` / `eprintln!` 与 `unsafe`；业务逻辑放 `crates/`，不手改生成的 UniFFI 绑定。详见 [AGENTS.md](AGENTS.md)。
+
+## 路线图
+
+- **已完成**：核心播放/资料库/歌词/在线平台、UniFFI/JNI 桥接、Compose 页面与后台播放、3D 封面墙与莫奈歌词页、多语言、签名更新与诊断日志。
+- **计划中**：无间隙播放、均衡器/音效接线、多源歌词与校正、本地歌单/收藏 UI、更多可视化与场景、在线写操作、自动化测试。
+
+## License
+
+AGPL-3.0-only，详见 [LICENSE](LICENSE)。
+
+## 致谢 / 联系方式
+
+- 参考项目：[Folia](https://github.com/chthollyphile/folia)（chthollyphile）。
+- 协议参考：[NeteaseCloudMusicApi Enhanced](https://github.com/qlzhj03/api-enhanced)、[KuGouMusicApi](https://github.com/MakcRe/KuGouMusicApi)、[qq-music-api](https://github.com/yakult-green-tea/qq-music-api)、[bodian-music-api](https://github.com/Mintcolour/bodian-music-api)。
+- 仓库与反馈：[qlzhj03/Folia-rust-android](https://github.com/qlzhj03/Folia-rust-android) / [Issues](https://github.com/qlzhj03/Folia-rust-android/issues)。

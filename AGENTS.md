@@ -1,12 +1,12 @@
 # AGENTS.md
 
-Folia 的 Android 移植：Kotlin/Compose 界面 + Android Media3 外壳，业务逻辑与渲染核心在 Rust `crates/` 中。改动架构前先读 `docs/cross-platform.md`，其中的规定是硬性约束。
+Folia 的 Android 移植：Kotlin/Compose 界面 + Android Media3 外壳，业务逻辑与渲染核心在 Rust `crates/` 中。改动架构前先读 `README.md` 中的架构约定，其中的规定是硬性约束。
 
 ## 硬性约束
 
 - **Rust 中禁止 `unwrap`/`expect`/`panic`/`dbg!`/`println!`/`eprintln!` 和 `unsafe`。** 工作区 lint 已拒绝这些用法（见 `Cargo.toml`），CI 会对所有 target 以 `-D warnings` 运行 clippy。请使用真正的错误处理。
 - 业务逻辑放在 `crates/`，不要写进 Kotlin。`crates/folia-bridge` 中的 UniFFI 接口绝不能暴露 Android 类型（`Context`、`Surface`、`Bitmap` 等）；路径以字符串形式传入。
-- JNI/NDK 依赖和代码必须用 `target_os = "android"` 条件隔离（见 `docs/cross-platform.md`）。共享 crate 至少要能面向桌面 Linux 构建。
+- JNI/NDK 依赖和代码必须用 `target_os = "android"` 条件隔离（见 `README.md` 架构概览）。共享 crate 至少要能面向桌面 Linux 构建。
 - `crates/keyring` 和 `crates/cryoglyph` 是本地 `[patch.crates-io]` 替换（分别用于 Android 密钥库支持和字形渲染补丁）。不要删除它们，也不要新增其他单平台全局 patch。
 - `crates/folia-i18n`：`zh-TW` 在构建时由 `locales/zh-CN.toml` 自动生成；只编辑 `locales/en.toml` 和 `locales/zh-CN.toml`。
 

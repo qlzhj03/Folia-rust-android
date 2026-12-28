@@ -29,3 +29,6 @@ Thumbs.db
 # Python tooling (tools/*.py)
 __pycache__/
 *.py[cod]
+
+# Local progress report
+/PORT_PROGRESS.md
