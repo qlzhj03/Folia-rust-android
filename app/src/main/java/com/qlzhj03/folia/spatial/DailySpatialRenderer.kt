@@ -344,7 +344,9 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
     // Only the initial reveal may wait for artwork. A live Rhine scene keeps advancing Rust.
     @JvmOverloads  fun prepareArtwork(focusIndex:Int, ready:Runnable?, holdScene:Boolean = true) {
         worker!!.post({ if (closed) return@post
-            if (!texturesReady || composeProgram == 0 || tracks.isEmpty()) {
+            // Both pipelines must exist before the reveal: the wall program is compiled eagerly in
+            // create(), the compose program is warmed with the first scene.
+            if (!texturesReady || composeProgram == 0 || program == 0 || tracks.isEmpty()) {
                 main.post((ready)!!)
                 return@post
             }
@@ -999,6 +1001,9 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
         drawnRevision = -1f
         paletteDirty = true
         texturesReady = false
+        // Warm only exercises the Rhine route, so the wall program would otherwise compile on the
+        // first portrait frame and stall the cold-start reveal.
+        ensureWallProgram()
         generation++
     }
     private fun draw(token:Int):Boolean {

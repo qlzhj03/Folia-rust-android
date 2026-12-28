@@ -50,6 +50,7 @@ import com.qlzhj03.folia.bridge.HomeSnapshot
 import com.qlzhj03.folia.bridge.LibraryTrack
 import com.qlzhj03.folia.bridge.SessionPhase
 import com.qlzhj03.folia.bridge.SessionSnapshot
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
@@ -93,31 +94,34 @@ internal fun HomePage(
     val tab = app.homeTab
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val initialSession = remember(bridge) {
-        runCatching { bridge.sessionSnapshot() }
-            .getOrDefault(SessionSnapshot(SessionPhase.RESOLVING, "", "", "", ""))
+        guardSnapshot(SessionSnapshot(SessionPhase.RESOLVING, "", "", "", "")) { bridge.sessionSnapshot() }
     }
     val session by produceState(initialValue = initialSession, bridge, lifecycle) {
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             while (isActive) {
-                value = withContext(Dispatchers.IO) { runCatching { bridge.sessionSnapshot() }.getOrDefault(value) }
-                delay(600.milliseconds)
+                value = withContext(Dispatchers.IO) { guardSnapshot(value) { bridge.sessionSnapshot() } }
+                // The cached profile is read on the bridge runtime, so the first polls can run
+                // before it lands; poll faster while unresolved to keep that window short.
+                delay(if (value.phase == SessionPhase.RESOLVING) 150.milliseconds else 600.milliseconds)
             }
         }
     }
-    val initialHome = remember(bridge, tab, initialSession) {
-        runCatching { bridge.homeSnapshot(tab) }
-            .getOrDefault(HomeSnapshot(initialSession, false, "", emptyList(), emptyList()))
+    // Only this cold-start snapshot touches the caller thread. A tab switch reseeds the poll with
+    // it and the IO round-trip below replaces it, so a switch can show one empty/loading frame
+    // instead of blocking the main thread on a bridge read.
+    val coldHome = remember(bridge) {
+        guardSnapshot(HomeSnapshot(initialSession, false, "", emptyList(), emptyList())) { bridge.homeSnapshot(app.homeTab) }
     }
-    val home by produceState(initialValue = initialHome, bridge, tab, session.provider, session.phase, lifecycle) {
+    val home by produceState(initialValue = coldHome, bridge, tab, session.provider, session.phase, lifecycle) {
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             while (isActive) {
                 value = withContext(Dispatchers.IO) {
-                    runCatching {
+                    guardSnapshot(value) {
                         if (tab != "local") {
                             bridge.beginHome(tab)
                         }
                         bridge.homeSnapshot(tab)
-                    }.getOrDefault(value)
+                    }
                 }
                 delay(700.milliseconds)
             }
@@ -191,6 +195,17 @@ internal fun HomePage(
         }
     }
 }
+
+// A failed bridge read keeps the last good snapshot, but cancellation must keep propagating:
+// swallowing CancellationException would leave the polling loops running after the page leaves.
+private inline fun <T> guardSnapshot(fallback: T, block: () -> T): T =
+    try {
+        block()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        fallback
+    }
 
 private fun wallItems(tab: String, tracks: List<LibraryTrack>, home: HomeSnapshot, signedIn: Boolean): List<WallItem> {
     if (tab == "local") {
