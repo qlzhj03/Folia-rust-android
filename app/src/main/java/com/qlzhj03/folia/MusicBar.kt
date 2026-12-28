@@ -214,18 +214,18 @@ internal fun MusicBar(bridge: FoliaBridge,playback: PlaybackSnapshot,frost: Fros
                 if(cover!=null) Image(cover!!,null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
                 else Canvas(Modifier.fillMaxSize().padding((g.cover.width*.25f).dp)) {drawCircle(colors.primary,style=Stroke(2.dp.toPx()));drawCircle(colors.primary,radius=size.minDimension*.12f)}
             }
-            PlayerMarquee(playback.title.ifBlank {"暂无播放"},g.titleSize,true,colors.onSurface,Modifier.at(g.title))
+            PlayerMarquee(playback.title.ifBlank {tr("android.noTrackPlaying")},g.titleSize,true,colors.onSurface,Modifier.at(g.title))
             PlayerMarquee(playback.artist,g.artistSize,false,colors.onSurfaceVariant,Modifier.at(g.artist))
             PlayerTransport(if(playback.state==TransportState.PLAYING) R.drawable.salam_transport_play else R.drawable.salam_transport_pause,
-                if(playback.state==TransportState.PLAYING) "暂停" else "播放",hasTrack,onToggle,Modifier.at(g.play),padding=6f,compactWeight=1-p)
+                if(playback.state==TransportState.PLAYING) tr("player.pause") else tr("player.play"),hasTrack,onToggle,Modifier.at(g.play),padding=6f,compactWeight=1-p)
             val canSkip=hasTrack&&playback.hasNext
-            if(g.compactActionAlpha>0f) PlayerTransport(R.drawable.salam_transport_next,"下一首",canSkip,
+            if(g.compactActionAlpha>0f) PlayerTransport(R.drawable.salam_transport_next,tr("ui.nextTrack"),canSkip,
                 {action {bridge.next()}},Modifier.at(g.compactNext).graphicsLayer {alpha=g.compactActionAlpha},
                 direction=1,compactWeight=1f)
             if(g.transportAlpha>0f) {
-                PlayerTransport(R.drawable.salam_transport_next,"下一首",canSkip,{action {bridge.next()}},
+                PlayerTransport(R.drawable.salam_transport_next,tr("ui.nextTrack"),canSkip,{action {bridge.next()}},
                     Modifier.at(g.next).graphicsLayer {alpha=g.transportAlpha},direction=1)
-                PlayerTransport(R.drawable.salam_transport_previous_icon,"上一首",hasTrack&&playback.hasPrevious,
+                PlayerTransport(R.drawable.salam_transport_previous_icon,tr("ui.previousTrack"),hasTrack&&playback.hasPrevious,
                     {action {bridge.previous()}},Modifier.at(g.previous).graphicsLayer {alpha=g.transportAlpha},direction=-1)
             }
             var seeking by remember(identity) {mutableStateOf<Float?>(null)}
@@ -235,10 +235,10 @@ internal fun MusicBar(bridge: FoliaBridge,playback: PlaybackSnapshot,frost: Fros
                 onScrub={seeking=it*duration},onCancel={seeking=null},
                 onCommit={fraction->action {bridge.seek((fraction*duration).toDouble())};seeking=null},modifier=Modifier.at(g.progress),inlineTimes=g.inlineTimes*p)
             PlayerTransport(when(playback.repeatMode){RepeatMode.ONE->R.drawable.salam_mode_one;else->R.drawable.salam_mode_sequence},
-                "循环模式",p>.8f,{action {bridge.cycleRepeat()}},Modifier.at(g.mode).graphicsLayer {alpha=g.auxAlpha},padding=g.auxSize*.25f,available=true)
-            PlayerTransport(R.drawable.salam_lyrics,"歌词",p>.8f,{showLyrics=!showLyrics;showQueue=false},
+                tr("android.repeatMode"),p>.8f,{action {bridge.cycleRepeat()}},Modifier.at(g.mode).graphicsLayer {alpha=g.auxAlpha},padding=g.auxSize*.25f,available=true)
+            PlayerTransport(R.drawable.salam_lyrics,tr("android.lyrics"),p>.8f,{showLyrics=!showLyrics;showQueue=false},
                 Modifier.at(g.lyrics).graphicsLayer {alpha=g.auxAlpha},padding=(g.auxSize-25)/2,available=true)
-            PlayerTransport(R.drawable.salam_queue,"播放队列",p>.8f,{showQueue=!showQueue;showLyrics=false},
+            PlayerTransport(R.drawable.salam_queue,tr("queue.title"),p>.8f,{showQueue=!showQueue;showLyrics=false},
                 Modifier.at(g.queue).graphicsLayer {alpha=g.auxAlpha},padding=(g.auxSize-30)/2,available=true)
             if((showQueue||lyricsMode.value>0f)&&p>.001f) {
                 val panel=if(showQueue && !g.wide) {

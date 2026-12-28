@@ -9,7 +9,9 @@ import android.graphics.Typeface
 import android.opengl.GLES30
 import android.opengl.GLUtils
 import androidx.compose.ui.geometry.Offset
+import com.qlzhj03.folia.FoliaApp
 import com.qlzhj03.folia.R
+import com.qlzhj03.folia.t
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -35,7 +37,7 @@ internal object AlbumLyricsChip {
     }
 
     /** Context-local, immutable mask shared by all wall and Rhine material passes. */
-    fun upload(context: Context) {
+    fun upload(context: Context, textureId: Int = 0): Int {
         val bitmap = Bitmap.createBitmap(264, 120, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -43,14 +45,14 @@ internal object AlbumLyricsChip {
             textSize = 52f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         }
-        val label = "歌词"
+        val label = FoliaApp.from(context).bridge.t("android.lyrics")
         val icon = context.getDrawable(R.drawable.spatial_lyrics)!!
         val left = ((bitmap.width - 64f - 12f - paint.measureText(label)) * .5f).toInt()
         icon.setBounds(left, 28, left + 64, 92)
         icon.draw(canvas)
         canvas.drawText(label, left + 76f, 60f - (paint.ascent() + paint.descent()) * .5f, paint)
         val id = IntArray(1)
-        GLES30.glGenTextures(1, id, 0)
+        if (textureId != 0) id[0] = textureId else GLES30.glGenTextures(1, id, 0)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + UNIT)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id[0])
         GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bitmap, 0)
@@ -61,6 +63,7 @@ internal object AlbumLyricsChip {
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        return id[0]
     }
 
     private fun project(f: FloatArray, slot: Int, u: Float, v: Float): Offset {

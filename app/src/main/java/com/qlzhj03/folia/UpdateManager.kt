@@ -50,7 +50,7 @@ internal class UpdateManager(appContext: Context, private val bridge: FoliaBridg
     var lastCheckManual by mutableStateOf(false)
         private set
 
-    var installNotice by mutableStateOf<String?>(null)
+    var installNoticeKey by mutableStateOf<String?>(null)
         private set
 
     val currentVersion: String get() = BuildConfig.VERSION_NAME
@@ -74,7 +74,7 @@ internal class UpdateManager(appContext: Context, private val bridge: FoliaBridg
     fun setUpdateChannel(next: UpdateChannel) {
         if (channel == next) return
         channel = next
-        installNotice = null
+        installNoticeKey = null
         prefs.edit().putString(KEY_CHANNEL, if (next == UpdateChannel.BETA) "beta" else "stable").apply()
         bridge.resetUpdateState()
     }
@@ -116,7 +116,7 @@ internal class UpdateManager(appContext: Context, private val bridge: FoliaBridg
 
     fun checkNow(manual: Boolean) {
         lastCheckManual = manual
-        installNotice = null
+        installNoticeKey = null
         val locale = Locale.getDefault().toLanguageTag()
         if (manual) {
             prefs.edit().putLong(KEY_LAST_CHECK_SECS, System.currentTimeMillis() / 1000L).apply()
@@ -125,7 +125,7 @@ internal class UpdateManager(appContext: Context, private val bridge: FoliaBridg
     }
 
     fun downloadNow() {
-        installNotice = null
+        installNoticeKey = null
         bridge.beginUpdateDownload()
     }
 
@@ -134,11 +134,11 @@ internal class UpdateManager(appContext: Context, private val bridge: FoliaBridg
     fun installApk(context: Context, apkPath: String) {
         val file = File(apkPath)
         if (!file.isFile) {
-            installNotice = "安装包文件不存在，请重新下载"
+            installNoticeKey = "android.apkMissing"
             return
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
-            installNotice = "请先授予「安装未知应用」权限，授权后返回点击立即安装"
+            installNoticeKey = "android.installPermissionRequired"
             val permIntent = Intent(
                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                 Uri.parse("package:${context.packageName}"),
@@ -146,14 +146,14 @@ internal class UpdateManager(appContext: Context, private val bridge: FoliaBridg
             bestEffort { context.startActivity(permIntent) }
             return
         }
-        installNotice = null
+        installNoticeKey = null
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { context.startActivity(intent) }.onFailure {
-            installNotice = "无法启动系统安装器"
+            installNoticeKey = "android.installerUnavailable"
         }
     }
 
@@ -175,24 +175,24 @@ internal class UpdateManager(appContext: Context, private val bridge: FoliaBridg
             appendLine("update_channel=$channel update_source=$source")
         }
         val path = runCatching { bridge.exportDiagnosticLog(header) }.getOrElse {
-            return "导出日志失败: ${it.message ?: "未知错误"}"
+            return bridge.tf("android.logExportFailed", "error" to (it.message ?: bridge.t("android.unknownError")))
         }
         val file = File(path)
         if (!file.isFile) {
-            return "导出文件生成失败"
+            return bridge.t("android.logExportFileFailed")
         }
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         val share = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, "Folia-rust-android 诊断日志")
+            putExtra(Intent.EXTRA_SUBJECT, bridge.t("android.diagnosticLogSubject"))
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        val chooser = Intent.createChooser(share, "导出诊断日志").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val chooser = Intent.createChooser(share, bridge.t("android.exportDiagnosticLog")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return runCatching {
             context.startActivity(chooser)
             null
-        }.getOrElse { "无法打开系统分享面板" }
+        }.getOrElse { bridge.t("android.shareSheetUnavailable") }
     }
 
     private fun loadSource(): UpdateSource =

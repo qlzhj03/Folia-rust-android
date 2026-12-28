@@ -10,14 +10,29 @@ import android.os.Build
 import android.os.SystemClock
 import androidx.compose.runtime.*
 import com.qlzhj03.folia.bestEffort
+import com.qlzhj03.folia.t
+import com.qlzhj03.folia.tf
 import com.qlzhj03.folia.bridge.FoliaBridge
 import kotlinx.coroutines.*
 
 /** Process lifetime owner, independent of settings windows and media notification lifecycle. */
 internal class AudioEffects(context: Context,private val bridge: FoliaBridge,val appearanceChanged: ()->Unit) {
+    private val appContext=context.applicationContext
     val settings=BassSettings(context)
-    var status by mutableStateOf("等待播放")
-        private set
+    private var statusKey by mutableStateOf("android.audioWaiting")
+    private var statusArgs by mutableStateOf<Array<Pair<String, String>>>(emptyArray())
+    val status: String
+        get() {
+            val app=com.qlzhj03.folia.FoliaApp.from(appContext)
+            app.appearanceVersion
+            return if (statusArgs.isEmpty()) app.bridge.t(statusKey) else app.bridge.tf(statusKey, *statusArgs)
+        }
+
+    private fun setStatus(key: String, vararg args: Pair<String, String>) {
+        if(statusKey==key && statusArgs.contentEquals(args)) return
+        statusKey=key
+        statusArgs=arrayOf(*args)
+    }
     var speaker by mutableStateOf(false)
         private set
     private val manager=context.getSystemService(AudioManager::class.java)
@@ -66,9 +81,9 @@ internal class AudioEffects(context: Context,private val bridge: FoliaBridge,val
                 val knobs=Triple(settings.value.enabled&&speaker&&Build.VERSION.SDK_INT>=28,settings.strength(volume),settings.cutoffs())
                 if(knobs!=previous){bridge.setBassProcessing(knobs.first,knobs.second,knobs.third.first,knobs.third.second);previous=knobs}
                 when {
-                    token==0L -> status="等待播放"
-                    output.error!=0 -> {bridge.setAudioHeadroomReady(token,false);status="音频输出中断（${output.error}）"}
-                    Build.VERSION.SDK_INT<28 || output.session<=0 -> status="当前系统不支持 DynamicsProcessing，使用原始输出"
+                    token==0L -> setStatus("android.audioWaiting")
+                    output.error!=0 -> {bridge.setAudioHeadroomReady(token,false);setStatus("android.audioOutputInterrupted", "error" to output.error.toString())}
+                    Build.VERSION.SDK_INT<28 || output.session<=0 -> setStatus("android.audioNoDynamicsProcessing")
                     else -> {
                         if(effect==null&&now>=nextAttempt) {
                             try {
@@ -77,18 +92,18 @@ internal class AudioEffects(context: Context,private val bridge: FoliaBridge,val
                                 created.effect.setEnableStatusListener { _,enabled -> if(!enabled&&effect===created) bridge.setAudioHeadroomReady(token,false) }
                                 lastVerify=0L;attempts=0
                             } catch(error: Exception) {
-                                attempts++;nextAttempt=now+(250L shl attempts.coerceAtMost(4));status=error.message?:"回补初始化失败"
+                                attempts++;nextAttempt=now+(250L shl attempts.coerceAtMost(4));setStatus("android.audioInitFailed")
                             }
                         }
                         val owned=effect
                         if(owned!=null&&(lastVerify==0L||now-lastVerify>=500L||!output.ready)) {
-                            if(owned.verify()){bridge.setAudioHeadroomReady(token,true);status=if(speaker) "PCM −55 dB → 低频增压 → DP +55 dB" else "PCM −55 dB → DP +55 dB · 外接设备不启用低频增压"}
-                            else{bridge.setAudioHeadroomReady(token,false);effect=null;owned.close();nextAttempt=now+500;status="正在重新绑定音频回补"}
+                            if(owned.verify()){bridge.setAudioHeadroomReady(token,true);setStatus(if(speaker) "android.audioHeadroomActive" else "android.audioHeadroomActiveExternal")}
+                            else{bridge.setAudioHeadroomReady(token,false);effect=null;owned.close();nextAttempt=now+500;setStatus("android.audioRebinding")}
                             lastVerify=now
                         }
                     }
                 }
-            } catch(error: Exception){status=error.message?:"音频线路异常";bridge.setAudioHeadroomReady(token,false)}
+            } catch(error: Exception){setStatus("android.audioRouteError");bridge.setAudioHeadroomReady(token,false)}
             delay(100)
         }
     }}

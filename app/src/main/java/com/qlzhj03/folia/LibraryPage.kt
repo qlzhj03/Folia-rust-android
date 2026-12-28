@@ -45,8 +45,8 @@ fun LibraryPage(
     var folder by remember { mutableStateOf(runCatching { bridge.musicFolder() }.getOrDefault("/storage/emulated/0/Music")) }
     Surface(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.safeDrawingPadding().padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(bridge.t("app.name"), style = MaterialTheme.typography.headlineMedium)
-            Text(bridge.t("localMusic.allSongs"), style = MaterialTheme.typography.titleMedium)
+            Text(tr("app.name"), style = MaterialTheme.typography.headlineMedium)
+            Text(tr("localMusic.allSongs"), style = MaterialTheme.typography.titleMedium)
             if (!notificationsGranted) {
                 Text(stringResource(R.string.permission_notification_body))
                 TextButton(onClick = onRequestNotifications) { Text(stringResource(R.string.permission_notification_action)) }
@@ -60,9 +60,9 @@ fun LibraryPage(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { action { bridge.setMusicFolder(folder.trim()); bridge.startScan() } }) {
-                    Text(bridge.t("localMusic.importFolder"))
+                    Text(tr("localMusic.importFolder"))
                 }
-                TextButton(onClick = { action { bridge.startScan() } }) { Text(bridge.t("options.refresh")) }
+                TextButton(onClick = { action { bridge.startScan() } }) { Text(tr("options.refresh")) }
             }
             Text(scanLabel(bridge, shell))
             if (message != null) {
@@ -70,12 +70,12 @@ fun LibraryPage(
             }
             LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (shell.tracks.isEmpty() && shell.scan.phase != ScanPhase.RUNNING) {
-                    item { Text(bridge.t("localMusic.noLocalMusic")) }
+                    item { Text(tr("localMusic.noLocalMusic")) }
                 }
                 itemsIndexed(shell.tracks, key = { _, track -> track.id }) { index, track ->
                     Column(modifier = Modifier.fillMaxWidth().clickable { onPlay(index) }.padding(vertical = 8.dp)) {
                         Text(track.title, style = MaterialTheme.typography.titleMedium)
-                        Text(track.artist.ifBlank { bridge.t("player.unknownArtist") }, style = MaterialTheme.typography.bodyMedium)
+                        Text(track.artist.ifBlank { tr("player.unknownArtist") }, style = MaterialTheme.typography.bodyMedium)
                         Text(formatTime(track.durationSeconds), style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -95,11 +95,11 @@ private fun MiniPlayer(bridge: FoliaBridge, playback: com.qlzhj03.folia.bridge.P
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(playback.title.ifBlank { bridge.t("ui.noTrack") }, style = MaterialTheme.typography.titleSmall)
-            Text(playback.artist.ifBlank { bridge.t("player.unknownArtist") }, style = MaterialTheme.typography.bodySmall)
+            Text(playback.title.ifBlank { tr("ui.noTrack") }, style = MaterialTheme.typography.titleSmall)
+            Text(playback.artist.ifBlank { tr("player.unknownArtist") }, style = MaterialTheme.typography.bodySmall)
         }
         TextButton(onClick = onToggle) {
-            Text(if (playback.state == TransportState.PLAYING) bridge.t("player.pause") else bridge.t("player.play"))
+            Text(if (playback.state == TransportState.PLAYING) tr("player.pause") else tr("player.play"))
         }
     }
 }
@@ -107,7 +107,7 @@ private fun MiniPlayer(bridge: FoliaBridge, playback: com.qlzhj03.folia.bridge.P
 @Composable
 private fun scanLabel(bridge: FoliaBridge, shell: Shell): String {
     return when (shell.scan.phase) {
-        ScanPhase.RUNNING -> bridge.t("localMusic.importing")
+        ScanPhase.RUNNING -> tr("localMusic.importing")
         ScanPhase.FAILED -> stringResource(R.string.scan_failed) + ": " + shell.scan.error
         ScanPhase.DONE -> stringResource(R.string.scan_result, shell.scan.updated, shell.scan.removed, shell.scan.total)
         else -> ""

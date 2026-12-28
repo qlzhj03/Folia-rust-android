@@ -20,9 +20,9 @@ internal fun AppearanceChoices(settings: DisplaySettings) {
     val ink=MaterialTheme.colorScheme.onSurface
     val accent=MaterialTheme.colorScheme.primary
     Column(Modifier.fillMaxWidth().padding(vertical=12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        WindowText("深浅色",ink,15)
+        WindowText(tr("android.themeMode"),ink,15)
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            listOf("system" to "跟随系统","light" to "浅色","dark" to "深色").forEach {(mode,label)->
+            listOf("system" to tr("android.followSystem"),"light" to tr("options.daylightModeLight"),"dark" to tr("options.daylightModeDark")).forEach {(mode,label)->
                 val chosen=settings.themeMode==mode
                 Column(Modifier.weight(1f).semantics {selected=chosen;contentDescription=label}
                     .clickable(role=Role.RadioButton,onClick={settings.setTheme(mode)}),horizontalAlignment=Alignment.CenterHorizontally) {

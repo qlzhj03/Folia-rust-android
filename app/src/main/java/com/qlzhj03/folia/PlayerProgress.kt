@@ -52,8 +52,9 @@ internal fun PlayerProgress(value:Float,position:Double,duration:Double,expansio
     DisposableEffect(Unit) {onDispose {inertia?.cancel()}}
     LaunchedEffect(enabled) {if(!enabled) {inertia?.cancel();pending=null;dragging=false;cancel.value()}}
     fun finish() {pending?.let {commit.value(it)};pending=null;dragging=false}
+    val playbackDescription=tr("android.playbackProgress")
     Canvas(modifier.semantics {
-        contentDescription="播放进度";progressBarRangeInfo=ProgressBarRangeInfo(value,0f..1f)
+        contentDescription=playbackDescription;progressBarRangeInfo=ProgressBarRangeInfo(value,0f..1f)
         if(enabled)setProgress {commit.value(it.coerceIn(0f,1f));true}
     }.then(if(enabled) Modifier.pointerInput(Unit) {
         detectTapGestures {point->

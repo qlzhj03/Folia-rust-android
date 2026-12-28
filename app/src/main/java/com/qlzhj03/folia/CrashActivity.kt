@@ -32,11 +32,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import com.qlzhj03.folia.bridge.TranslationArg
+import com.qlzhj03.folia.bridge.translate
 import kotlin.system.exitProcess
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
@@ -44,6 +47,15 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+
+private fun crashText(context: Context, key: String, vararg args: Pair<String, String>): String = runCatching {
+    translate(
+        crashLanguageTag(context),
+        key,
+        args.map { (name, value) -> TranslationArg(name, value) },
+    )
+}.getOrElse { key }
 
 internal object CrashReporter {
     const val EXTRA_REPORT_PATH = "crash_report_path"
@@ -75,12 +87,12 @@ internal object CrashReporter {
             bestEffort { app.bridge.recordCrash("thread=${thread.name}\n$trace") }
             val report = buildReport(
                 context = app,
-                kind = "JVM 异常 (${throwable.javaClass.simpleName})",
+                kind = crashText(app, "android.crashKindJvm", "name" to throwable.javaClass.simpleName),
                 summary = "thread=${thread.name}\n$trace",
             )
             val file = writeCrashFile(app, report)
             if (file != null) {
-                launchCrashScreen(app, file, "JVM 异常 (${throwable.javaClass.simpleName})")
+                launchCrashScreen(app, file, crashText(app, "android.crashKindJvm", "name" to throwable.javaClass.simpleName))
                 Process.killProcess(Process.myPid())
                 exitProcess(10)
             } else {
@@ -110,9 +122,9 @@ internal object CrashReporter {
                 return
             }
             val reasonLabel = when (latest.reason) {
-                ApplicationExitInfo.REASON_CRASH_NATIVE -> "原生信号崩溃 (status=${latest.status})"
-                ApplicationExitInfo.REASON_ANR -> "应用无响应 (ANR)"
-                else -> "进程异常退出 (reason=${latest.reason}, status=${latest.status})"
+                ApplicationExitInfo.REASON_CRASH_NATIVE -> crashText(app, "android.crashKindNative", "status" to latest.status.toString())
+                ApplicationExitInfo.REASON_ANR -> crashText(app, "android.crashKindAnr")
+                else -> crashText(app, "android.crashKindProcessExit", "reason" to latest.reason.toString(), "status" to latest.status.toString())
             }
             val traceText = extractExitTrace(latest)
             val summary = buildString {
@@ -254,12 +266,12 @@ class CrashActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val path = intent.getStringExtra(CrashReporter.EXTRA_REPORT_PATH).orEmpty()
-        val kind = intent.getStringExtra(CrashReporter.EXTRA_CRASH_KIND).orEmpty().ifBlank { "未知崩溃" }
+        val kind = intent.getStringExtra(CrashReporter.EXTRA_CRASH_KIND).orEmpty().ifBlank { crashText(this, "android.crashUnknown") }
         val file = path.takeIf { it.isNotEmpty() }?.let(::File)
         val report = runCatching { file?.takeIf(File::isFile)?.readText(Charsets.UTF_8) }
             .getOrNull()
             ?.takeIf { it.isNotBlank() }
-            ?: "未读取到崩溃日志详情。"
+            ?: crashText(this, "android.crashReportUnavailable")
 
         setContent {
             val dark = isSystemInDarkTheme()
@@ -288,17 +300,17 @@ class CrashActivity : ComponentActivity() {
             Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, "Folia 崩溃日志")
+                putExtra(Intent.EXTRA_SUBJECT, crashText(this@CrashActivity, "android.crashLogSubject"))
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         } else {
             Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, report)
-                putExtra(Intent.EXTRA_SUBJECT, "Folia 崩溃日志")
+                putExtra(Intent.EXTRA_SUBJECT, crashText(this@CrashActivity, "android.crashLogSubject"))
             }
         }
-        startActivity(Intent.createChooser(shareIntent, "分享崩溃日志"))
+        startActivity(Intent.createChooser(shareIntent, crashText(this, "android.crashShareTitle")))
     }
 
     private fun restartApp() {
@@ -343,7 +355,7 @@ private fun CrashReportScreen(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                text = "杂鱼悠悠写崩溃了呢",
+                text = crashText(LocalContext.current, "android.crashTitle"),
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Bold,
                 color = ink,
@@ -366,7 +378,7 @@ private fun CrashReportScreen(
                     )
                 }
                 Text(
-                    text = "请复制或分享下方日志反馈修复",
+                    text = crashText(LocalContext.current, "android.crashHint"),
                     fontSize = 12.sp,
                     color = muted,
                 )
@@ -400,21 +412,21 @@ private fun CrashReportScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             CrashActionButton(
-                label = if (copied) "已复制" else "复制",
+                label = crashText(LocalContext.current, if (copied) "android.crashCopied" else "android.crashCopy"),
                 bg = ink.copy(alpha = 0.08f),
                 fg = ink,
                 modifier = Modifier.weight(1f),
                 onClick = { onCopy(); copied = true },
             )
             CrashActionButton(
-                label = "分享",
+                label = crashText(LocalContext.current, "android.crashShare"),
                 bg = accent,
                 fg = Color.White,
                 modifier = Modifier.weight(1f),
                 onClick = onShare,
             )
             CrashActionButton(
-                label = "重启",
+                label = crashText(LocalContext.current, "android.crashRestart"),
                 bg = ink.copy(alpha = 0.08f),
                 fg = ink,
                 modifier = Modifier.weight(0.8f),

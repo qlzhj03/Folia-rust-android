@@ -46,6 +46,9 @@ internal fun AccountContents(
     onDismiss: () -> Unit = {},
 ) {
     val app = FoliaApp.from(LocalContext.current)
+    val platformLoadFailed = tr("android.platformLoadFailed")
+    val loginFailedText = tr("android.loginFailed")
+    val signOutFailedText = tr("android.logoutFailed")
     val isLocalMode = app.homeTab == "local"
     val ink = sceneInk(dark)
     val accent = MaterialTheme.colorScheme.primary
@@ -67,7 +70,7 @@ internal fun AccountContents(
         } catch (c: CancellationException) {
             throw c
         } catch (e: Exception) {
-            error = e.message ?: "平台信息加载失败"
+            error = e.message ?: platformLoadFailed
         }
     }
 
@@ -109,7 +112,7 @@ internal fun AccountContents(
         } catch (c: CancellationException) {
             throw c
         } catch (e: Exception) {
-            value = AccountLogin(selected, attempt, LoginSnapshot(LoginPhase.FAILED, 0, byteArrayOf(), e.message ?: "登录失败"))
+            value = AccountLogin(selected, attempt, LoginSnapshot(LoginPhase.FAILED, 0, byteArrayOf(), e.message ?: loginFailedText))
         }
     }
 
@@ -150,14 +153,14 @@ internal fun AccountContents(
             if (isLocalMode) {
                 LocalMusicAvatar(dark, accent)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    WindowText("本地音乐", ink, 20, FontWeight.SemiBold, lineHeight = 28, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                    WindowText("当前正在浏览设备本地曲库", ink.copy(alpha = .58f), 13, lineHeight = 20, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    WindowText(tr("android.localMusic"), ink, 20, FontWeight.SemiBold, lineHeight = 28, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    WindowText(tr("android.browsingDeviceLibrary"), ink.copy(alpha = .58f), 13, lineHeight = 20, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             } else if (session.phase == SessionPhase.SIGNED_IN) {
                 AccountAvatar(avatar, dark)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     WindowText(
-                        session.nickname.ifBlank { "已登录账户" },
+                        session.nickname.ifBlank { tr("android.signedInAccount") },
                         ink,
                         20,
                         FontWeight.SemiBold,
@@ -183,14 +186,14 @@ internal fun AccountContents(
                 AccountAvatar(null, dark)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     WindowText(
-                        if (session.phase == SessionPhase.RESOLVING) "正在读取账户" else "未登录",
+                        if (session.phase == SessionPhase.RESOLVING) tr("android.readingAccount") else tr("android.notSignedIn"),
                         ink,
                         20,
                         FontWeight.SemiBold,
                         lineHeight = 28,
                     )
                     if (session.phase == SessionPhase.SIGNED_OUT) {
-                        WindowText("选择本地音乐或登录在线平台", ink.copy(alpha = .58f), 13, lineHeight = 20)
+                        WindowText(tr("android.chooseSourceHint"), ink.copy(alpha = .58f), 13, lineHeight = 20)
                     }
                 }
             }
@@ -202,7 +205,7 @@ internal fun AccountContents(
     }
 
     // Unified source switcher: Local Music + all online platforms (switch without logging out).
-    WindowGroup("曲库来源", dark) {
+    WindowGroup(tr("android.librarySources"), dark) {
         val localInteraction = remember { MutableInteractionSource() }
         Row(
             Modifier.fillMaxWidth()
@@ -222,7 +225,7 @@ internal fun AccountContents(
             LocalMusicMark(dark, accent)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 WindowText(
-                    "本地音乐",
+                    tr("android.localMusic"),
                     if (isLocalMode) accent else ink,
                     15,
                     if (isLocalMode) FontWeight.SemiBold else FontWeight.Medium,
@@ -232,7 +235,7 @@ internal fun AccountContents(
                     overflow = TextOverflow.Ellipsis,
                 )
                 WindowText(
-                    if (isLocalMode) "当前来源" else "设备本地音频文件",
+                    if (isLocalMode) tr("android.currentSource") else tr("android.localAudioFiles"),
                     ink.copy(alpha = .55f),
                     12,
                     lineHeight = 18,
@@ -244,7 +247,7 @@ internal fun AccountContents(
             if (isLocalMode) {
                 SourceCheckMark(accent)
             }
-            AccountAction(SceneGlyph.Folder, "扫描本地音乐与目录管理", dark) {
+            AccountAction(SceneGlyph.Folder, tr("android.scanLocalMusicAndFolders"), dark) {
                 onDismiss()
                 app.localScanSheetOpen = true
             }
@@ -300,10 +303,10 @@ internal fun AccountContents(
                         overflow = TextOverflow.Ellipsis,
                     )
                     val subtitle = when {
-                        isLoggingOut -> "正在退出"
-                        isSignedIn -> account.nickname.ifBlank { "已登录" }
-                        provider == p.id -> "扫码登录"
-                        else -> "未登录"
+                        isLoggingOut -> tr("android.loggingOut")
+                        isSignedIn -> account.nickname.ifBlank { tr("android.signedIn") }
+                        provider == p.id -> tr("android.scanQrToSignIn")
+                        else -> tr("android.notSignedIn")
                     }
                     WindowText(
                         subtitle,
@@ -319,7 +322,7 @@ internal fun AccountContents(
                     SourceCheckMark(accent)
                 }
                 if (isSignedIn) {
-                    AccountAction(SceneGlyph.Logout, "退出${p.name}", dark, enabled = !isLoggingOut) {
+                    AccountAction(SceneGlyph.Logout, tr("android.signOutPlatform", "platform" to p.name), dark, enabled = !isLoggingOut) {
                         logoutPending = p.id
                         error = null
                         scope.launch {
@@ -329,7 +332,7 @@ internal fun AccountContents(
                                 throw c
                             } catch (e: Exception) {
                                 logoutPending = null
-                                error = e.message ?: "退出登录失败"
+                                error = e.message ?: signOutFailedText
                             } finally {
                                 PlaybackService.requestRefresh()
                             }
@@ -338,7 +341,7 @@ internal fun AccountContents(
                 } else {
                     AccountAction(
                         if (provider == p.id) SceneGlyph.Retry else SceneGlyph.Open,
-                        if (provider == p.id) "刷新${p.name}登录码" else "登录${p.name}",
+                        if (provider == p.id) tr("android.refreshPlatformQr", "platform" to p.name) else tr("android.signInPlatform", "platform" to p.name),
                         dark,
                     ) {
                         error = null
@@ -353,12 +356,13 @@ internal fun AccountContents(
     if (provider != null) {
         val selected = platforms.firstOrNull { it.id == provider }
         Column(Modifier.fillMaxWidth().bringIntoViewRequester(loginFocus)) {
-            WindowGroup(selected?.loginTitle ?: "扫码登录", dark) {
+            WindowGroup(selected?.loginTitle ?: tr("android.scanQrToSignIn"), dark) {
                 val qr = login
                 if (qr == null || qr.phase == LoginPhase.LOADING) {
                     Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) { SceneLoading(dark) }
                 }
                 if (qr != null && qr.width > 0 && qr.modules.size.toLong() == qr.width.toLong() * qr.width && qr.phase != LoginPhase.LOADING) {
+                    val qrDescription = tr("android.platformQrDescription", "platform" to (selected?.name ?: tr("android.platformFallback")))
                     Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
                         Canvas(
                             Modifier.widthIn(max = 232.dp)
@@ -366,7 +370,7 @@ internal fun AccountContents(
                                 .aspectRatio(1f)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(Color.White)
-                                .semantics { contentDescription = "${selected?.name ?: "平台"}登录二维码" },
+                                .semantics { contentDescription = qrDescription },
                         ) {
                             // Integer module edges plus four quiet modules avoid blurred QR edges.
                             val pitch = (size.minDimension / (qr.width + 8)).toInt().coerceAtLeast(1).toFloat()
@@ -384,12 +388,12 @@ internal fun AccountContents(
                     }
                 }
                 val status = when (qr?.phase) {
-                    LoginPhase.SCANNED -> "已扫码，请在平台 App 中确认"
-                    LoginPhase.CONFIRMED -> "正在完成登录"
-                    LoginPhase.EXPIRED -> "二维码已过期"
-                    LoginPhase.FAILED -> qr.message.ifBlank { "二维码加载失败" }
-                    LoginPhase.WAITING -> selected?.loginNote ?: "使用${selected?.name ?: "平台 App"}扫码"
-                    else -> "正在获取二维码"
+                    LoginPhase.SCANNED -> tr("android.scannedConfirmInApp")
+                    LoginPhase.CONFIRMED -> tr("android.completingSignIn")
+                    LoginPhase.EXPIRED -> tr("android.qrExpired")
+                    LoginPhase.FAILED -> qr.message.ifBlank { tr("android.qrLoadFailed") }
+                    LoginPhase.WAITING -> selected?.loginNote ?: tr("android.scanWithPlatform", "platform" to (selected?.name ?: tr("android.platformAppFallback")))
+                    else -> tr("android.fetchingQr")
                 }
                 Row(
                     Modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -398,7 +402,7 @@ internal fun AccountContents(
                 ) {
                     WindowText(status, ink.copy(alpha = .65f), 12, lineHeight = 19, modifier = Modifier.weight(1f))
                     if (qr?.phase == LoginPhase.EXPIRED || qr?.phase == LoginPhase.FAILED) {
-                        AccountAction(SceneGlyph.Retry, "刷新登录二维码", dark) { attempt++ }
+                        AccountAction(SceneGlyph.Retry, tr("android.refreshQrCode"), dark) { attempt++ }
                     }
                 }
             }

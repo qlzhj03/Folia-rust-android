@@ -55,7 +55,7 @@ internal class CollectionCache(private val bridge: FoliaBridge, private val scop
                     }
                 }
             } catch(cancelled: CancellationException) { throw cancelled }
-            catch(error: Exception) {pages[key]=CollectionPage(key,title,false,error.message ?: "读取失败",emptyList())}
+            catch(error: Exception) {pages[key]=CollectionPage(key,title,false,error.message ?: (ERROR_KEY_PREFIX + "android.collectionReadFailed"),emptyList())}
             finally { if(jobs[key]===currentCoroutineContext()[Job]) jobs.remove(key) }
         }
     }

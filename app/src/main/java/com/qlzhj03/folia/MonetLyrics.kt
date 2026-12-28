@@ -171,14 +171,14 @@ internal fun MonetLyrics(bridge: FoliaBridge, playback: PlaybackSnapshot, dark: 
                 Box(Modifier.fillMaxSize().background(background), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(when {
-                            source == null -> bridge.t("ui.noTrack")
-                            status == 2 -> bridge.t("ui.noLyricsAvailable")
-                            status == 3 -> bridge.t("playlist.loadFailed").replace("{{error}}", bridge.t("ui.visualizer"))
-                            status == 5 -> bridge.t("playlist.loadFailed").replace("{{error}}", bridge.t("localMusic.lyrics"))
-                            else -> bridge.t("home.loading")
+                            source == null -> tr("ui.noTrack")
+                            status == 2 -> tr("ui.noLyricsAvailable")
+                            status == 3 -> tr("playlist.loadFailed", "error" to tr("ui.visualizer"))
+                            status == 5 -> tr("playlist.loadFailed", "error" to tr("localMusic.lyrics"))
+                            else -> tr("home.loading")
                         }, color = if (effectiveDark) Color(0xFFB8B8BD) else Color(0xFF625C56), fontSize = 15.sp)
                         if (source != null && (status == 3 || status == 5)) {
-                            TextButton(onClick = { posterView?.retryLyrics() }) { Text(bridge.t("search.retry")) }
+                            TextButton(onClick = { posterView?.retryLyrics() }) { Text(tr("search.retry")) }
                         }
                     }
                 }

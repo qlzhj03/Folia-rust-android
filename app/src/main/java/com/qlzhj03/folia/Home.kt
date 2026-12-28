@@ -163,7 +163,7 @@ internal fun HomePage(
                                     onOpenScan = { app.localScanSheetOpen = true },
                                 )
                             } else {
-                                Text(bridge.t("home.loadingLibrary"), modifier = Modifier.align(Alignment.Center).padding(24.dp))
+                                Text(tr("home.loadingLibrary"), modifier = Modifier.align(Alignment.Center).padding(24.dp))
                             }
                         } else {
                             val openTile = rememberUpdatedState<(WallItem) -> Unit> { item ->
@@ -236,10 +236,10 @@ private fun Guest(bridge: FoliaBridge, resolving: Boolean) {
     Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 320.dp).avoidPlayer(), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(bridge.t(if (resolving) "home.loading" else "libraryBravaisHome.wallHint.guestTitle"),
+            Text(tr(if (resolving) "home.loading" else "libraryBravaisHome.wallHint.guestTitle"),
                 style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
             if (!resolving) {
-                Text(bridge.t("home.connectFromAvatar"), modifier = Modifier.widthIn(max = 280.dp),
+                Text(tr("home.connectFromAvatar"), modifier = Modifier.widthIn(max = 280.dp),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center, lineHeight = 22.sp)
             }
@@ -258,14 +258,14 @@ private fun LocalEmptyState(bridge: FoliaBridge, shell: Shell, onOpenScan: () ->
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                if (running) "正在扫描本地音乐…" else bridge.t("localMusic.noLocalMusic"),
+                if (running) tr("android.scanningLocal") else tr("localMusic.noLocalMusic"),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
             )
             Text(
-                if (running) "已扫描 ${shell.scan.dirsScanned} 个目录 · 匹配 ${shell.scan.seen} 个音频"
-                else "支持全盘或指定目录扫描，自动识别音频文件头并过滤过短提示音",
+                if (running) tr("android.scanSummary", "dirs" to shell.scan.dirsScanned.toString(), "seen" to shell.scan.seen.toString())
+                else tr("android.scanHint"),
                 modifier = Modifier.widthIn(max = 280.dp),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -279,7 +279,7 @@ private fun LocalEmptyState(bridge: FoliaBridge, shell: Shell, onOpenScan: () ->
                     .padding(horizontal = 22.dp, vertical = 11.dp),
             ) {
                 Text(
-                    if (running) "查看扫描进度" else "扫描本地音乐",
+                    if (running) tr("android.viewScanProgress") else tr("android.scanLocalMusic"),
                     color = Color.White,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,

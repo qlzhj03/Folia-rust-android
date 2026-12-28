@@ -87,11 +87,12 @@ internal fun FoliaSpatialWall(bridge: FoliaBridge,items: List<WallItem>,shell: S
     val homeFrost = rememberFrostBackdrop()
     val dark = LocalFoliaDark.current
     val navigation = LocalCornerNavigation.current
-    val homeSession = remember(spatialItems, playingKey) {
+    val currentHome = tr("android.currentHome")
+    val homeSession = remember(spatialItems, playingKey, currentHome) {
         if (spatialItems.isEmpty()) null else SearchSession(
             items = spatialItems,
             playingKey = playingKey,
-            scopeTitle = "当前主页",
+            scopeTitle = currentHome,
             onJumpToIndex = { idx -> focusRequest = (++focusNonce) to idx },
             onActivateItem = { item ->
                 if (item.collection) {
@@ -160,7 +161,7 @@ internal fun FoliaSpatialWall(bridge: FoliaBridge,items: List<WallItem>,shell: S
                                 page.tracks
                             }
                         } }
-                        action { check(tracks.isNotEmpty()) { "该卡片暂时没有可加入队列的曲目" };bridge.enqueueNext(tracks) }
+                        action { check(tracks.isNotEmpty()) { bridge.t("android.noTracksToQueue") };bridge.enqueueNext(tracks) }
                     } catch(error: Exception) { action { throw error } }
                 } },
                 isFavorite={ it.key in favorites },

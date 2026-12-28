@@ -138,7 +138,7 @@ internal fun CollectionDetail(bridge: FoliaBridge, cache: CollectionCache, item:
             verticalArrangement=Arrangement.spacedBy(12.dp)) {
             if(page.loading) {if(active) SceneLoading(dark)}
             else if(page.error.isNotEmpty()) {
-                BasicText(page.error,style=TextStyle(color=sceneInk(dark),fontSize=13.sp),maxLines=5)
+                BasicText(localizedMessage(page.error),style=TextStyle(color=sceneInk(dark),fontSize=13.sp),maxLines=5)
                 SceneIcon(SceneGlyph.Retry,stringResource(R.string.collection_retry),dark,rhine,enabled=interactive) {cache.request(key,item.name,fallbackCover,force=true)}
             } else SceneLabel(stringResource(R.string.collection_empty),dark,muted=true)
         }
