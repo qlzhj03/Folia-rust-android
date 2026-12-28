@@ -308,8 +308,7 @@ impl HitScene {
     // belongs to its song, while its curved position belongs to this particular instance.
     fn hit_morph(&self, x: f32, y: f32) -> i32 {
         let mode = self.mode;
-        let rx = (self.width * 1.3).max(900.);
-        let ry = (self.height * 1.7).max(1100.);
+        let (rx, ry) = layout::camera_radii(self.width, self.height);
         let mix = |a: f32, b: f32| a + (b - a) * mode;
         let mut nearest = f32::INFINITY;
         let mut hit = -1;

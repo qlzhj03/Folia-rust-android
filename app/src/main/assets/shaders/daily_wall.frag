@@ -38,8 +38,11 @@ vec3 coverSample(vec2 uv){
 void main(){
  // Derivatives must precede discard/face branches. The projected footprint picks
  // and blends mip levels continuously, including the cover's curved projection.
- vec2 local=v_uv*v_size;float side=min(v_size.x,v_size.y);
- vec2 artUv=local/side;
+ vec2 local=v_uv*v_size;float coverBase=max(v_size.x,v_size.y);
+ // Full-bleed cover like the official wall: crop the square cover around its center for any card
+ // aspect, keeping source UVs in 0..1 (the cover array is CLAMP_TO_EDGE).
+ vec2 crop=vec2(min(v_size.x,coverBase),min(v_size.y,coverBase))/coverBase;
+ vec2 artUv=.5+(v_uv-.5)*crop;
  coverDx=dFdx(artUv);coverDy=dFdy(artUv);
  if(abs(v_preview.w)<.001)discard;
  if(v_info.y<.5&&u_mode>.01&&(abs(v_angles.x)>1.22||abs(v_angles.y)>1.22))discard;
@@ -48,18 +51,16 @@ void main(){
  float d=length(max(q,0.0))+min(max(q.x,q.y),0.0)-radius;
  float aa=max(fwidth(d),.3),alpha=1.0-smoothstep(-aa,aa,d);
  if(alpha<.001)discard;
- bool artwork=local.x<=side&&local.y<=side;
- // The extension is a single extracted album color. It never samples artwork UVs.
- vec3 rgb=mix(vec3(mix(.96,.028,u_dark)),v_material.rgb,mix(.20,.32,u_dark));
- if(artwork){
-  vec2 uv=artUv;
-  rgb=coverSample(uv);
-  if(v_lyrics>.5)rgb=printLyricsChip(uv,rgb,side*mix(1.,u_zoom,u_mode));
- }
+ vec3 rgb=coverSample(artUv);
+ if(v_lyrics>.5)rgb=printLyricsChip(artUv,rgb,coverBase*mix(1.,u_zoom,u_mode));
  // Reuse vertex curvature lighting instead of recomputing trigonometry per fragment.
  rgb*=mix(1.0,v_shade,u_mode);
- // Caption readability on compact rectangles, without resampling text with the artwork.
- if(v_preview.w>0.0)rgb*=1.0-.48*smoothstep(.60,1.0,v_uv.y)*u_mode;
+ // Official bottom-up black shade (5% -> 24% -> 92%) behind the bottom-left caption block.
+ if(v_preview.w>0.0){
+  float shade=mix(.05,.24,smoothstep(.34,.56,v_uv.y));
+  shade=mix(shade,.92,smoothstep(.56,1.,v_uv.y));
+  rgb*=1.0-shade*u_mode;
+ }
  // Thin directional bevel on the real rounded boundary, not a uniform bright outline.
  // Rust fades detail by projected size; at zero, skip all bevel-normal/specular work.
  if(v_material.a>0.0&&u_mode>.01&&d> -2.5){
