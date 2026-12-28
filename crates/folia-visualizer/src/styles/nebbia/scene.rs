@@ -16,8 +16,11 @@ use super::{Rng, smooth};
 /// Edge beads per stroke, drips and end beads; the original `NEBBIA_FIXED`.
 const BEADS: f32 = 0.35;
 const DRIP: f32 = 0.25;
-const BREATH_SPREAD: f64 = 0.3;
+const BREATH_SPREAD: f64 = 1.2;
 const BREATH_HOLD: f64 = 1.0;
+const BREATH_GHOST: f64 = 0.08;
+const YIELD_LEAD: f64 = 0.6;
+const YIELD_READ: f64 = 0.3;
 
 pub struct Bead {
     pub s: f32,
@@ -69,6 +72,8 @@ pub struct Streak {
     pub w: f32,
     pub a: f32,
     pub b: f32,
+    /// Bounding box grown by the bead radius this streak sweeps away.
+    pub box_: [f32; 4],
 }
 
 pub struct Wipe {
@@ -85,6 +90,7 @@ pub struct Line {
     pub fog_at: f64,
     pub yield_at: f64,
     pub breath_at: f64,
+    pub breath_dur: f64,
     pub breath_until: f64,
     pub appear_breath_at: f64,
     pub appear_breath_until: f64,
@@ -94,6 +100,7 @@ pub struct Line {
     pub done: f64,
 }
 
+#[derive(Clone)]
 pub struct Hit {
     pub t: f64,
     pub x: f32,
@@ -115,11 +122,17 @@ impl Line {
     /// in the breath that covers it.
     pub fn yield_factor(&self, time: f64) -> f32 {
         let gone = if self.breath_at.is_finite() {
-            smooth((time - self.breath_at) / BREATH_SPREAD)
+            smooth(((time - self.breath_at) / self.breath_dur - 0.15) / 0.7)
         } else {
-            smooth(time - self.yield_at + 0.6)
+            smooth(time - self.yield_at + YIELD_LEAD)
         };
         (1.0 - gone) as f32
+    }
+
+    /// The original `yieldMask`: a line covered by a breath keeps a faint print on the glass mask.
+    pub fn yield_mask(&self, time: f64) -> f32 {
+        let factor = self.yield_factor(time);
+        if self.breath_at.is_finite() { factor.max(BREATH_GHOST as f32) } else { factor }
     }
 }
 
@@ -164,8 +177,12 @@ fn build(song: &Song, width: f32, height: f32, tuning: &Values) -> Scene {
     let list = manifest();
     let warp = tuning.number(list, "warp");
     let speed = f64::from(tuning.number(list, "writeSpeed")).max(0.4);
-    let appear: Vec<&str> =
-        ["write", "fade", "breath"].into_iter().filter(|option| tuning.member(list, "appear", option)).collect();
+    let direct_write = tuning.flag(list, "directWrite");
+    let appear: Vec<&str> = if direct_write {
+        vec!["write"]
+    } else {
+        ["write", "fade", "breath"].into_iter().filter(|option| tuning.member(list, "appear", option)).collect()
+    };
     let timing = song.timing;
     let mut lines: Vec<Line> = song
         .spans
@@ -186,6 +203,7 @@ fn build(song: &Song, width: f32, height: f32, tuning: &Values) -> Scene {
                 fog_at: timing.fog_at(&song.spans, li),
                 yield_at: f64::INFINITY,
                 breath_at: f64::INFINITY,
+                breath_dur: BREATH_SPREAD,
                 breath_until: f64::INFINITY,
                 appear_breath_at: f64::INFINITY,
                 appear_breath_until: f64::INFINITY,
@@ -194,7 +212,7 @@ fn build(song: &Song, width: f32, height: f32, tuning: &Values) -> Scene {
                 done: span.end,
                 chars: Vec::new(),
             };
-            apply_appear(&mut line, &mut chars, span.next, &appear, speed, song.seed, li);
+            apply_appear(&mut line, &mut chars, span.next, &appear, speed, song.seed, li, direct_write);
             line.chars = chars;
             line
         })
@@ -353,12 +371,32 @@ fn schedule_write(chars: &[Char], nat: &[f64], k: f64, starts: &mut Vec<f64>) ->
 
 /// The original `applyAppear`: write the line at one pace that finishes by the next line (at most 0.3x the
 /// natural time); a line that cannot finish even then fades in when fading is on.
-fn apply_appear(line: &mut Line, chars: &mut [Char], next: f64, appear: &[&str], speed: f64, seed: u32, li: usize) {
+#[allow(clippy::too_many_arguments)]
+fn apply_appear(
+    line: &mut Line,
+    chars: &mut [Char],
+    next: f64,
+    appear: &[&str],
+    speed: f64,
+    seed: u32,
+    li: usize,
+    direct_write: bool,
+) {
     let kinds: Vec<&str> = appear.iter().copied().filter(|kind| *kind != "fade").collect();
     let can_fade = appear.contains(&"fade");
     let pick = Rng(seed.wrapping_add((li as u32).wrapping_mul(613)).wrapping_add(11)).next();
     let kind = (!kinds.is_empty()).then(|| kinds[((pick * kinds.len() as f64) as usize).min(kinds.len() - 1)]);
     let nat: Vec<f64> = chars.iter().filter_map(|c| c.glyph.as_ref()).map(|g| natural_write_time(g, speed)).collect();
+    if direct_write {
+        let finish = line.end - ((line.end - line.t).max(0.0) * 0.1).min(0.06);
+        let latest = finish - ((finish - line.t).max(0.0) * 0.4).min(0.12);
+        for (c, n) in chars.iter_mut().filter(|c| c.glyph.is_some()).zip(&nat) {
+            c.appear_dur = 0.0;
+            c.wt = c.t.min(latest);
+            c.wd = n.min(c.d.max(0.25)).min(finish - c.wt).max(0.001);
+        }
+        return;
+    }
     let until = next.max(line.end);
     let mut starts = Vec::with_capacity(nat.len());
     let mut k = 1.0;
@@ -407,6 +445,12 @@ fn align_credits(lines: &mut [Line], spans: &[layout::Span]) {
 /// Lines that overlap a later line make room: the line lingers while the glass is empty, fogs early enough
 /// for the later line, and is breathed away when even that is too late.
 fn yield_places(lines: &mut [Line], spans: &[layout::Span], timing: Timing) {
+    let written_at = |line: &Line| {
+        line.chars.iter().filter(|c| c.glyph.is_some()).fold(line.t, |done, c| {
+            let end = if c.wd > 0.0 { c.wt + c.wd } else { c.t + c.appear_dur.min(0.5) };
+            done.max(end)
+        })
+    };
     for i in 0..lines.len() {
         if spans[i].credits {
             continue;
@@ -415,6 +459,7 @@ fn yield_places(lines: &mut [Line], spans: &[layout::Span], timing: Timing) {
         let linger = timing.linger_at(spans, i);
         let gone = linger + fade;
         let a = lines[i].rect;
+        let written = written_at(&lines[i]);
         let mut by = None;
         for (j, later) in lines.iter().enumerate().skip(i + 1) {
             if later.t >= gone {
@@ -427,16 +472,26 @@ fn yield_places(lines: &mut [Line], spans: &[layout::Span], timing: Timing) {
             }
         }
         let fog = timing.fog_at(spans, i);
-        let yield_at = by.map_or(f64::INFINITY, |j| lines[j].t);
-        let line = &mut lines[i];
-        line.yield_at = yield_at;
-        line.fog_at = fog.max(linger.min(yield_at - fade));
-        if let Some(j) = by
-            && !spans[j].credits
-            && yield_at < line.fog_at + fade
+        let yield_at = by.map_or(f64::INFINITY, |j| lines[j].t.max(written + YIELD_READ + YIELD_LEAD));
+        let mut cancel_next = false;
         {
-            line.breath_at = yield_at - BREATH_SPREAD - 0.3;
-            line.breath_until = spans[j].end + BREATH_HOLD;
+            let line = &mut lines[i];
+            line.yield_at = yield_at;
+            line.fog_at = fog.max(linger.min(yield_at - fade));
+            if let Some(j) = by
+                && !spans[j].credits
+                && yield_at < line.fog_at + fade
+            {
+                let from = (yield_at - BREATH_SPREAD - 0.3).max(written + YIELD_READ);
+                line.breath_at = from;
+                line.breath_dur = (yield_at - 0.3 - from).max(0.3);
+                line.breath_until = spans[j].end + BREATH_HOLD;
+            } else if by.is_some() && line.fingers {
+                cancel_next = true;
+            }
+        }
+        if cancel_next && let Some(j) = by {
+            lines[j].appear_breath_at = f64::INFINITY;
         }
     }
 }
@@ -453,63 +508,71 @@ fn rect_of(chars: &[Char]) -> Rect {
     rect
 }
 
-/// Three or four fingers side by side wipe the line back and forth (the original `buildWipe`).
+/// Two fingers side by side rub the line away up and down while moving across it (the original `buildWipe`).
 fn wipe_of(rect: Rect, li: usize) -> Option<Wipe> {
     if !rect.x0.is_finite() {
         return None;
     }
     let mut rnd = Rng((li as u32).wrapping_mul(4241).wrapping_add(77));
-    let fw = (rect.s * 0.26).max(14.0);
-    let n = 3 + usize::from(rnd.unit() < 0.5);
-    let gap = fw * (1.25 + rnd.unit() * 0.25);
-    let hand = (n as f32 - 1.0) * gap + fw;
+    let fw = (rect.s * 0.28).max(14.0);
+    let n = 2usize;
+    let gap = fw * 0.8;
+    let hand_w = gap + fw;
     let cy = (rect.y0 + rect.y1) / 2.0;
-    let passes = (((rect.y1 - rect.y0) / (hand * 0.8)).ceil() as usize + 2).clamp(3, 5);
-    let span = (rect.y1 - rect.y0) - hand * 0.6;
-    let start_dir = if rnd.unit() < 0.7 { 1.0 } else { -1.0 };
-    let pad = rect.s * 0.35;
-    let mut streaks = Vec::new();
-    for k in 0..passes {
-        let dir = if k % 2 == 0 { start_dir } else { -start_dir };
-        let yc = cy + (k as f32 / (passes - 1) as f32 - 0.5) * span.max(0.0) + (rnd.unit() - 0.5) * fw * 0.8;
-        let shrink = 1.0 - k as f32 * 0.08;
-        let mid = (rect.x0 + rect.x1) / 2.0;
-        let half = ((rect.x1 - rect.x0) / 2.0 + pad) * shrink;
-        let xa = mid - dir * half + (rnd.unit() - 0.5) * rect.s * 0.3;
-        let xb = mid + dir * half + (rnd.unit() - 0.5) * rect.s * 0.3;
-        let tilt = (rnd.unit() - 0.5) * 0.16;
-        let bow = (rnd.unit() - 0.5) * rect.s * 0.35;
-        let a = k as f32 / passes as f32 * 0.92;
-        let b = ((k + 1) as f32 / passes as f32 * 0.92 + 0.08).min(1.0);
-        for f in 0..n {
-            let y_off = (f as f32 - (n as f32 - 1.0) / 2.0) * gap + (rnd.unit() - 0.5) * fw * 0.25;
-            let len_k = if f == n - 1 { 0.84 + rnd.unit() * 0.1 } else { 0.95 + rnd.unit() * 0.05 };
-            let wav = rect.s * 0.04 * rnd.unit();
-            let pts = (0..=24)
-                .map(|i| {
-                    let t = i as f32 / 24.0;
-                    let x = xa + (xb - xa) * len_k * t;
-                    let y = yc
-                        + y_off
-                        + bow * (std::f32::consts::PI * t).sin()
-                        + tilt * (x - mid)
-                        + wav * (t * 5.0 + f as f32).sin();
-                    (x, y)
-                })
-                .collect();
-            streaks.push(Streak { pts, w: fw * (0.85 + rnd.unit() * 0.3), a, b });
+    let pad = rect.s * 0.3;
+    let fingers = [(fw * (0.92 + rnd.unit() * 0.08), 0.88 + rnd.unit() * 0.04), (fw * (0.97 + rnd.unit() * 0.08), 1.0)];
+    let bow_dir = if rnd.unit() < 0.5 { 1.0 } else { -1.0 };
+    let phase = rnd.next() as f32 * std::f32::consts::TAU;
+    let swing = 0.45 + rnd.unit() * 0.15;
+    let len = (rect.y1 - rect.y0) + pad * 2.0;
+    let slant = swing.sin() * len * 0.5;
+    let xs = rect.x0 - pad - slant;
+    let xe = rect.x1 + pad + slant;
+    let rubs = ((xe - xs) / (hand_w * 0.5)).ceil().max(6.0) as usize;
+    let mut streaks = Vec::with_capacity(rubs * n);
+    for k in 0..rubs {
+        let hx = xs + (xe - xs) * (k as f32 + 0.5) / rubs as f32;
+        let down = if k % 2 == 0 { 1.0 } else { -1.0 };
+        let pair = (k / 2) as f32;
+        let ang = swing * (phase + pair * 0.5).sin() + (rnd.unit() - 0.5) * 0.06;
+        let (sa, ca) = ang.sin_cos();
+        let l = len * (0.95 + rnd.unit() * 0.1);
+        let bow = bow_dir * rect.s * (0.08 + rnd.unit() * 0.03);
+        let a = k as f32 / rubs as f32 * 0.96;
+        let b = (((k + 1) as f32 / rubs as f32) * 0.96 + 0.04).min(1.0);
+        for (f, &(w, len_k)) in fingers.iter().enumerate() {
+            let off = (f as f32 - (n as f32 - 1.0) / 2.0) * gap;
+            let mut pts = Vec::with_capacity(13);
+            let mut bounds = [f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
+            for i in 0..=12 {
+                let t = i as f32 / 12.0;
+                let u = 2.0 * t - 1.0;
+                let v = down * (t - 0.5) * l * len_k;
+                let lateral = off + bow * (1.0 - u * u);
+                let x = hx + sa * v + ca * lateral;
+                let y = cy + ca * v - sa * lateral;
+                bounds[0] = bounds[0].min(x);
+                bounds[1] = bounds[1].min(y);
+                bounds[2] = bounds[2].max(x);
+                bounds[3] = bounds[3].max(y);
+                pts.push((x, y));
+            }
+            let r = w * 0.7;
+            let box_ = [bounds[0] - r, bounds[1] - r, bounds[2] + r, bounds[3] + r];
+            streaks.push(Streak { pts, w, a, b, box_ });
         }
     }
     let mut beads = Vec::new();
-    for st in &streaks[streaks.len() - n..] {
+    for st in &streaks[streaks.len().saturating_sub(n)..] {
         let (ex, ey) = st.pts[st.pts.len() - 1];
         beads.push((ex, ey, st.w * 0.22 + 1.5 * rnd.unit()));
         if rnd.unit() < 0.6 {
-            let back = (st.pts[1].0 - st.pts[0].0) * 0.6;
-            beads.push((ex - back, ey + (rnd.unit() - 0.5) * st.w * 0.6, 1.5 + rnd.unit() * 2.5));
+            let dx = (st.pts[1].0 - st.pts[0].0) * 0.6;
+            let dy = (st.pts[1].1 - st.pts[0].1) * 0.6;
+            beads.push((ex - dx + (rnd.unit() - 0.5) * st.w * 0.6, ey - dy, 1.5 + rnd.unit() * 2.5));
         }
     }
-    Some(Wipe { streaks, beads, dur: 0.32 * passes as f64 })
+    Some(Wipe { streaks, beads, dur: (0.08 * rubs as f64).min(1.6) })
 }
 
 impl Wipe {
@@ -518,22 +581,39 @@ impl Wipe {
         ((ue - st.a) / (st.b - st.a)).clamp(0.0, 1.0)
     }
 
-    /// True where the fingers have already swept the edge beads away.
+    /// True where the fingers have already swept the edge beads away (the original `isSwept`).
     pub fn swept(&self, ue: f32, x: f32, y: f32) -> bool {
         self.streaks.iter().any(|st| {
             let lp = Wipe::progress(st, ue);
             if lp <= 0.0 {
                 return false;
             }
-            let p0 = st.pts[0].0;
-            let p1 = st.pts[st.pts.len() - 1].0;
-            let front = p0 + (p1 - p0) * lp;
-            if (x - p0) * (front - x) < 0.0 {
+            let bx = st.box_;
+            if x < bx[0] || x > bx[2] || y < bx[1] || y > bx[3] {
                 return false;
             }
-            let k = ((x - p0) / (p1 - p0)).clamp(0.0, 1.0);
-            let py = st.pts[(k * (st.pts.len() - 1) as f32).round() as usize].1;
-            (y - py).abs() < st.w * 0.7
+            let pts = &st.pts;
+            let last = lp * (pts.len() - 1) as f32;
+            let r = st.w * 0.7;
+            let r2 = r * r;
+            for i in 0..pts.len() - 1 {
+                if i as f32 >= last {
+                    break;
+                }
+                let (ax, ay) = pts[i];
+                let (bx_, by_) = pts[i + 1];
+                let f = (last - i as f32).min(1.0);
+                let dx = (bx_ - ax) * f;
+                let dy = (by_ - ay) * f;
+                let denom = dx * dx + dy * dy;
+                let t = if denom > 0.0 { (((x - ax) * dx + (y - ay) * dy) / denom).clamp(0.0, 1.0) } else { 0.0 };
+                let ex = x - ax - dx * t;
+                let ey = y - ay - dy * t;
+                if ex * ex + ey * ey < r2 {
+                    return true;
+                }
+            }
+            false
         })
     }
 }

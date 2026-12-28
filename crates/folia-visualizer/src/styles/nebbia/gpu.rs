@@ -38,6 +38,10 @@ pub struct Uniforms {
     pub lobes: [[f32; 4]; 8],
     /// Eight (shape, dense) pairs, two per vec4.
     pub lobe_sd: [[f32; 4]; 4],
+    /// x: direct handwriting mode; yzw: mist tint (reserved for future light themes).
+    pub extra: [f32; 4],
+    /// x of each entry is the melt amount for that breath lobe.
+    pub lobe_m: [[f32; 4]; 8],
 }
 
 /// One frame for the window shader. The segments and drops it draws wait in `place`'s buffers.
@@ -75,12 +79,14 @@ pub fn frame_with_insets(
     let list = super::tuning::manifest();
     let (width, height) = (size.width.max(1.0), size.height.max(1.0));
     let scene = super::scene::scene(lyrics, width, height, font_scale, tuning, insets);
+    let direct_write = tuning.flag(list, "directWrite");
     let knobs = Knobs {
         stroke_width: tuning.number(list, "strokeWidth"),
         write_speed: tuning.number(list, "writeSpeed").max(0.4),
         refog: f64::from(tuning.number(list, "refog")).max(0.5),
         rain_hit: tuning.number(list, "rainHit"),
         rain_big: tuning.number(list, "rainBig"),
+        direct_write,
     };
     let drive = place::paint(&scene, time, width, height, &knobs, energy);
     let colors = palette(theme);
@@ -117,6 +123,8 @@ pub fn frame_with_insets(
             lc: pad(colors.lc),
             lobes: drive.lobes,
             lobe_sd: drive.lobe_sd,
+            extra: [f32::from(u8::from(direct_write)), 0.07, 0.08, 0.10],
+            lobe_m: drive.lobe_m,
         },
     }
 }

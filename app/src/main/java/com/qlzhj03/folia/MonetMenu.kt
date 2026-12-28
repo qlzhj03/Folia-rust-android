@@ -104,7 +104,8 @@ internal class MonetPreferences(context: Context) {
         squarePortrait = true, showHanger = true, showSpectrum = true, lineSpectrum = false,
         useCustom = false, portraitPath = "", portraitOffset = 0f)
     val nebbiaDefaults = NebbiaOptions(fontScale = 1.0f, strokeWidth = 0.09f, writeSpeed = 1.0f,
-        mist = 0.75f, refog = 4.0f, busSpeed = 1.0f, neon = 1.0f, rainHit = 1.0f, fingerWipe = false)
+        mist = 0.75f, refog = 4.0f, busSpeed = 1.0f, neon = 1.0f, rainHit = 1.0f, fingerWipe = false,
+        directWrite = false)
     val style: String get() = LyricsStyleStore.ensureLoaded(appContext)
     var nebbia by mutableStateOf(readNebbia())
         private set
@@ -130,7 +131,8 @@ internal class MonetPreferences(context: Context) {
         busSpeed = store.getFloat("nebbiaBusSpeed", nebbiaDefaults.busSpeed),
         neon = store.getFloat("nebbiaNeon", nebbiaDefaults.neon),
         rainHit = store.getFloat("nebbiaRainHit", nebbiaDefaults.rainHit),
-        fingerWipe = store.getBoolean("nebbiaFingerWipe", nebbiaDefaults.fingerWipe))
+        fingerWipe = store.getBoolean("nebbiaFingerWipe", nebbiaDefaults.fingerWipe),
+        directWrite = store.getBoolean("nebbiaDirectWrite", nebbiaDefaults.directWrite))
 
     fun updateStyle(next: String) {
         LyricsStyleStore.set(appContext, next)
@@ -149,6 +151,7 @@ internal class MonetPreferences(context: Context) {
             .putFloat("nebbiaNeon", next.neon)
             .putFloat("nebbiaRainHit", next.rainHit)
             .putBoolean("nebbiaFingerWipe", next.fingerWipe)
+            .putBoolean("nebbiaDirectWrite", next.directWrite)
             .apply()
     }
 
@@ -312,6 +315,10 @@ internal fun BoxScope.MonetMenu(settings: MonetPreferences, dark: Boolean, frost
                             LyricsSlider(tr("android.lyricsRefogDuration"), "${"%.1fs".format(java.util.Locale.US, nebbia.refog)}",
                                 nebbia.refog, 1.0f..10.0f) {
                                 settings.updateNebbia(nebbia.copy(refog = (it * 2).roundToInt() / 2f))
+                            }
+                            LyricsDivider()
+                            MonetSwitch(tr("android.lyricsDirectWrite"), nebbia.directWrite) {
+                                settings.updateNebbia(nebbia.copy(directWrite = it))
                             }
                             LyricsDivider()
                             MonetSwitch(tr("android.lyricsFingerWipe"), nebbia.fingerWipe) {

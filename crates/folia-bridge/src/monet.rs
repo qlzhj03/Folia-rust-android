@@ -123,6 +123,7 @@ pub struct NebbiaOptions {
     pub neon: f32,
     pub rain_hit: f32,
     pub finger_wipe: bool,
+    pub direct_write: bool,
 }
 
 /// Immutable input for SalamPlayer's row builder. Offsets count Unicode code points.
@@ -197,6 +198,7 @@ struct Poster {
     nebbia_tuning: Values,
     nebbia_font_scale: f32,
     nebbia_energy: nebbia::RainEnergy,
+    nebbia_clock: f64,
     portrait: Option<Handle>,
     custom: Option<(String, Handle)>,
     pending_offset: Option<f32>,
@@ -274,6 +276,7 @@ impl Poster {
             nebbia_tuning: Values::default(),
             nebbia_font_scale: 1.,
             nebbia_energy: nebbia::RainEnergy::default(),
+            nebbia_clock: -1.0,
             portrait: None,
             custom: None,
             pending_offset: None,
@@ -319,7 +322,13 @@ impl Poster {
                 return Ok(status | 64);
             }
             let audio = if playing { self.spectrum.sample(input) } else { AudioFrame::SILENT };
-            let energy = self.nebbia_energy.step(audio.vocal);
+            let dt = if self.nebbia_clock >= 0.0 && time >= self.nebbia_clock && time - self.nebbia_clock <= 0.5 {
+                time - self.nebbia_clock
+            } else {
+                1.0 / 60.0
+            };
+            self.nebbia_clock = time;
+            let energy = self.nebbia_energy.step_for(audio.vocal, dt as f32);
             let theme = Theme::MIDNIGHT;
             let pass = nebbia::frame_with_insets(
                 lyrics,
@@ -591,6 +600,7 @@ impl FoliaBridge {
             p.nebbia_tuning.set_number(m, "rainHit", options.rain_hit);
             let _ = p.nebbia_tuning.toggle_member(m, "fade", "fog", true);
             let _ = p.nebbia_tuning.toggle_member(m, "fade", "fingers", options.finger_wipe);
+            p.nebbia_tuning.set_flag(m, "directWrite", options.direct_write);
         });
     }
 

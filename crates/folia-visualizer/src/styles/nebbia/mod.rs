@@ -28,33 +28,28 @@ pub fn vocal_energy(floor: f32, peak: f32, raw: f32, dt: f32) -> (f32, f32, f32)
 pub struct RainEnergy {
     floor: Cell<f32>,
     peak: Cell<f32>,
-    last_ms: Cell<f64>,
 }
 
 impl Default for RainEnergy {
     fn default() -> Self {
-        Self { floor: Cell::new(0.0), peak: Cell::new(1.0), last_ms: Cell::new(0.0) }
+        Self { floor: Cell::new(0.0), peak: Cell::new(1.0) }
     }
 }
 
 impl RainEnergy {
-    pub fn step(&self, raw: f32) -> f32 {
-        let now = wall_ms();
-        let previous = self.last_ms.get();
-        let dt = if previous > 0.0 { ((now - previous) / 1000.0).clamp(0.0, 0.1) as f32 } else { 1.0 / 60.0 };
-        self.last_ms.set(now);
+    /// One frame driven by the player's real frame time `dt` (seconds); non-positive or huge gaps use 1/60.
+    pub fn step_for(&self, raw: f32, dt: f32) -> f32 {
+        let dt = if (0.0..=0.1).contains(&dt) { dt } else { 1.0 / 60.0 };
         let (value, floor, peak) = vocal_energy(self.floor.get(), self.peak.get(), raw, dt);
         self.floor.set(floor);
         self.peak.set(peak);
         value
     }
-}
 
-fn wall_ms() -> f64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_secs_f64() * 1000.0)
-        .unwrap_or(0.0)
+    /// One frame with the default 60 Hz step, for callers without a clock.
+    pub fn step(&self, raw: f32) -> f32 {
+        self.step_for(raw, 1.0 / 60.0)
+    }
 }
 pub use ink::{glyphs_settled, install_strokes_bytes};
 pub use strokes::{StrokesError, load_file};
