@@ -176,8 +176,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: android-arm64, abi: arm64-v8a, target: aarch64-linux-android }
-          - { name: android-x86_64, abi: x86_64, target: x86_64-linux-android }
+          - { name: android-arm64, abi: arm64-v8a, file_arch: arm64_v8a, target: aarch64-linux-android }
+          - { name: android-x86_64, abi: x86_64, file_arch: x86_64, target: x86_64-linux-android }
     steps:
       - uses: actions/checkout@v6
       - name: Set up JDK 25
@@ -282,7 +282,7 @@ jobs:
           RELEASE_VERSION: ${{ needs.validate-release.outputs.version }}
         run: |
           set -euo pipefail
-          apk="folia-${RELEASE_VERSION}-${{ matrix.name }}.apk"
+          apk="Folia-Android-${RELEASE_VERSION}-${{ matrix.file_arch }}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$apk"
           sha256="$(sha256sum "$apk" | awk '{print $1}')"
           size="$(stat -c%s "$apk")"
@@ -379,10 +379,10 @@ jobs:
           if [[ "$CHANNEL" == "stable" ]]; then
             if gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
               gh release upload "${RELEASE_TAG}" "${files[@]}" --repo "${GITHUB_REPOSITORY}" --clobber
-              gh release edit "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --title "Folia ${RELEASE_VERSION}" --notes-file release-notes.md
+              gh release edit "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --title "Folia-Android ${RELEASE_VERSION}" --notes-file release-notes.md
             else
               gh release create "${RELEASE_TAG}" "${files[@]}" --repo "${GITHUB_REPOSITORY}" \
-                --title "Folia ${RELEASE_VERSION}" --notes-file release-notes.md --target "${GITHUB_SHA}" --draft
+                --title "Folia-Android ${RELEASE_VERSION}" --notes-file release-notes.md --target "${GITHUB_SHA}" --draft
             fi
           else
             gh release create "${RELEASE_TAG}" "${files[@]}" --repo "${GITHUB_REPOSITORY}" \

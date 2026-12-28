@@ -49,8 +49,12 @@ function main() {
 
   const files = walkFiles(artifactsDir);
   const targets = {};
-  for (const targetId of ['android-arm64', 'android-x86_64']) {
-    const fileName = `folia-${version}-${targetId}.apk`;
+  const targetAbis = {
+    'android-arm64': 'arm64_v8a',
+    'android-x86_64': 'x86_64',
+  };
+  for (const [targetId, abi] of Object.entries(targetAbis)) {
+    const fileName = `Folia-Android-${version}-${abi}.apk`;
     const match = files.find((file) => path.basename(file) === fileName);
     if (!match) throw new Error(`Missing release artifact for ${targetId}: ${fileName}`);
     const url = `https://github.com/${repository}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(fileName)}`;
