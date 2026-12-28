@@ -539,13 +539,16 @@ fn bounded_priority_selection_matches_full_sort() {
     }
 }
 #[test]
-fn expanded_portrait_caption_stays_in_solid_panel_and_fits() {
-    let r = Rect { x: 0., y: 0., w: 220., h: 295.4 };
-    let (_, y, w, h, over, scale) = caption_region(r);
-    assert!(!over);
-    assert!(y >= r.w);
-    assert!(46. * scale <= h + 0.001);
-    assert!(48. * scale <= w + 0.001);
+fn expanded_portrait_caption_uses_wall_bottom_overlay_and_fits() {
+    let r = Rect { x: 10., y: 20., w: 220., h: 295.4 };
+    let (x, y, w, h, over, scale) = caption_region(r);
+    assert!(over);
+    let inset = r.w.min(r.h) * 0.06;
+    assert!((x - (r.x + inset)).abs() < 0.001);
+    assert!((y + h - (r.y + r.h - inset)).abs() < 0.001);
+    assert!((w - (r.w - 2. * inset)).abs() < 0.001);
+    assert!((h - 60. * scale).abs() < 0.001);
+    assert!((scale - r.w.min(r.h) / 104.).abs() < 0.001);
     let mut s = State::new();
     let mut out = vec![0.; FLOATS];
     s.command(0, 1024, 0., 0.);
@@ -562,7 +565,7 @@ fn expanded_portrait_caption_stays_in_solid_panel_and_fits() {
     }
     let n = s.visible.iter().position(|v| v.0 == index).unwrap();
     let o = HEADER + n * STRIDE;
-    assert_eq!(out[o + 15], 0.);
+    assert_eq!(out[o + 15], 1.);
     assert!(out[o + 12] > 0.);
     assert!(out[o + 13] >= 32. * out[o + 14]);
     assert!(out[15] > 0.9);
@@ -1253,7 +1256,8 @@ fn published_frames_stay_bit_identical_across_edge_index_changes() {
             hash = (hash ^ u64::from(value.to_bits())).wrapping_mul(0x0100_0000_01b3);
         }
     }
-    assert_eq!(hash, 3_426_478_217_653_882_576, "published frames changed");
+    // Updated after the official full-bleed wall captions and stronger 3D curvature changed projection output.
+    assert_eq!(hash, 724_811_500_343_388_566, "published frames changed");
 }
 
 #[test]

@@ -1028,6 +1028,7 @@ private fun DrawScope.drawCardLabels(frame: FloatArray,items: List<SpatialItem>,
             val metrics=DailySpatialProtocol.MAP_CAPTIONS+n*16
             val layoutW=(if(rhine) frame[RH+15] else frame[metrics]).coerceAtLeast(16f)*density
             val layoutH=(if(rhine) frame[RH+16] else frame[metrics+1]).coerceAtLeast(16f)*density
+            val fontScale=if(rhine) 1f else frame[metrics+2]
             val screenScale=if(rhine) frame[o+14] else minOf(w/layoutW,h/layoutH)
             val bucket=captionBucket(screenScale)
             val rawW=layoutW*bucket;val rawH=layoutH*bucket
@@ -1037,10 +1038,10 @@ private fun DrawScope.drawCardLabels(frame: FloatArray,items: List<SpatialItem>,
             val cell=frame[o+7].toInt()
             val cached=cache.entries.get(cell)?.takeIf { it.item==item }
             var caption=cached
-            val stale=caption==null || caption.width!=textWidth || caption.height!=textHeight || caption.overArt!=overArt || caption.dark!=dark
+            val stale=caption==null || caption.width!=textWidth || caption.height!=textHeight || caption.overArt!=overArt || caption.dark!=dark || caption.fontScale!=fontScale
             if(stale) {
                 if(owner || (built<maxBuilt && (built==0 || System.nanoTime()-started<budgetNanos))) {
-                    caption=cache.render(item,layoutW,layoutH,textWidth,textHeight,density,overArt,dark,ink)
+                    caption=cache.render(item,layoutW,layoutH,textWidth,textHeight,density,overArt,dark,ink,fontScale)
                     cache.entries.put(cell,caption);built++
                 } else pending=true
             }
@@ -1089,7 +1090,7 @@ private fun captionBucket(scale: Float): Float {
 }
 
 private class CaptionLayout(val item: SpatialItem,val width: Int,val height: Int,val overArt: Boolean,val dark: Boolean,
-    val bitmap: android.graphics.Bitmap,val image: ImageBitmap)
+    val fontScale: Float, val bitmap: android.graphics.Bitmap,val image: ImageBitmap)
 
 /** Byte-bounded rasterized label cache so scrolling draws GPU textured quads instead of thrashing Skia's glyph atlas. */
 private class CaptionCache : AutoCloseable {
@@ -1105,9 +1106,15 @@ private class CaptionCache : AutoCloseable {
     private var closed=false
     private val callback=android.view.Choreographer.FrameCallback { posted=false;if(!closed) revision++ }
 
-    fun render(item: SpatialItem,layoutW: Float,layoutH: Float,width: Int,height: Int,density: Float,overArt: Boolean,dark: Boolean,ink: Color): CaptionLayout {
+    fun render(item: SpatialItem,layoutW: Float,layoutH: Float,width: Int,height: Int,density: Float,overArt: Boolean,dark: Boolean,ink: Color,fontScale: Float=1f): CaptionLayout {
         val ratio=minOf(width/layoutW.coerceAtLeast(1f),height/layoutH.coerceAtLeast(1f)).coerceIn(.25f,7f)
         val effDensity=density*ratio
+        if(overArt) return renderWall(item,width,height,effDensity,ink,fontScale,dark)
+        // Rhine keeps its compact centered reference labels; the wall uses the official bottom-left layout below.
+        titlePaint.typeface=android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.NORMAL)
+        titlePaint.letterSpacing=0f
+        artistPaint.typeface=android.graphics.Typeface.DEFAULT
+        artistPaint.letterSpacing=0f
         val baseTitlePx=15.5f*effDensity
         val baseArtistPx=12.5f*effDensity
         val gap=4f*effDensity
@@ -1121,7 +1128,7 @@ private class CaptionCache : AutoCloseable {
         val titleLines=((height-gap-artistLine*artistLines)/titleLine).toInt().coerceIn(1,6)
         val usedTitleLines=if(titleProbeW<=width*.92f) 1 else titleLines
         val usedArtistLines=if(artistProbeW<=width*.92f) 1 else artistLines
-        val maxFit=if(overArt) 1.15f else 1.55f
+        val maxFit=1.55f
         val wFit=minOf(
             width*.90f*usedTitleLines/maxOf(1f,titleProbeW),
             width*.90f*usedArtistLines/maxOf(1f,artistProbeW),
@@ -1137,7 +1144,7 @@ private class CaptionCache : AutoCloseable {
         val artistLayout=android.text.StaticLayout.Builder.obtain(item.singer,0,item.singer.length,artistPaint,width)
             .setMaxLines(artistLines).setEllipsize(android.text.TextUtils.TruncateAt.END).setIncludePad(false).build()
         val contentH=titleLayout.height+gap*fit+artistLayout.height
-        val topOffset=if(overArt) (height-contentH).coerceAtLeast(0f) else ((height-contentH)*.42f).coerceAtLeast(0f)
+        val topOffset=((height-contentH)*.42f).coerceAtLeast(0f)
         val bitmap=android.graphics.Bitmap.createBitmap(width,height,android.graphics.Bitmap.Config.ARGB_8888)
         val canvas=android.graphics.Canvas(bitmap)
         canvas.save()
@@ -1146,7 +1153,51 @@ private class CaptionCache : AutoCloseable {
         canvas.translate(0f,titleLayout.height+gap*fit)
         artistLayout.draw(canvas)
         canvas.restore()
-        return CaptionLayout(item,width,height,overArt,dark,bitmap,bitmap.asImageBitmap())
+        return CaptionLayout(item,width,height,overArt,dark,fontScale,bitmap,bitmap.asImageBitmap())
+    }
+
+    /** Official wall typography: bold title up to 3 lines over a smaller single-line subtitle, bottom-left aligned. */
+    private fun renderWall(item: SpatialItem,width: Int,height: Int,effDensity: Float,ink: Color,fontScale: Float,dark: Boolean): CaptionLayout {
+        val scale=fontScale.coerceIn(.8f,1.6f)
+        val gap=4f*scale*effDensity
+        val avail=height*.90f
+        titlePaint.typeface=android.graphics.Typeface.create("sans-serif",android.graphics.Typeface.BOLD)
+        titlePaint.letterSpacing=-.045f
+        artistPaint.typeface=android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.NORMAL)
+        artistPaint.letterSpacing=0f
+        var fit=1.15f
+        lateinit var titleLayout: android.text.StaticLayout
+        lateinit var artistLayout: android.text.StaticLayout
+        var contentH=0f
+        var gapPx=0f
+        while(true) {
+            titlePaint.textSize=15.5f*scale*effDensity*fit
+            titlePaint.color=ink.toArgb()
+            artistPaint.textSize=11.5f*scale*effDensity*fit
+            artistPaint.color=ink.copy(alpha=.78f).toArgb()
+            titleLayout=android.text.StaticLayout.Builder.obtain(item.name,0,item.name.length,titlePaint,width)
+                .setMaxLines(if(item.name.isEmpty()) 1 else 3).setEllipsize(android.text.TextUtils.TruncateAt.END)
+                .setIncludePad(false).setLineSpacing(0f,.96f).build()
+            artistLayout=android.text.StaticLayout.Builder.obtain(item.singer,0,item.singer.length,artistPaint,width)
+                .setMaxLines(1).setEllipsize(android.text.TextUtils.TruncateAt.END)
+                .setIncludePad(false).setLineSpacing(0f,1f).build()
+            gapPx=if(item.singer.isEmpty()) 0f else gap*fit
+            contentH=titleLayout.height+gapPx+artistLayout.height
+            if(contentH<=avail||fit<=.62f) break
+            val next=(fit*avail/contentH).coerceIn(.62f,1.15f)
+            if(next>=fit-.001f) break
+            fit=next
+        }
+        val topOffset=(height-contentH).coerceAtLeast(0f)
+        val bitmap=android.graphics.Bitmap.createBitmap(width,height,android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas=android.graphics.Canvas(bitmap)
+        canvas.save()
+        canvas.translate(0f,topOffset)
+        titleLayout.draw(canvas)
+        canvas.translate(0f,titleLayout.height+gapPx)
+        artistLayout.draw(canvas)
+        canvas.restore()
+        return CaptionLayout(item,width,height,true,dark,fontScale,bitmap,bitmap.asImageBitmap())
     }
 
     fun requestFrame() {

@@ -207,7 +207,8 @@ pub(super) fn hit_geometry(
     if mode < 0.95 || !x.is_finite() || !y.is_finite() {
         return -1;
     }
-    let (cx, cy, rx, ry) = (width / 2., center_y, (width * 1.3).max(900.), (height * 1.7).max(1100.));
+    let (rx, ry) = super::layout::camera_radii(width, height);
+    let (cx, cy) = (width / 2., center_y);
     let mut px = x - cx;
     let mut py = y - cy;
     let project = |a: f32, b: f32| {

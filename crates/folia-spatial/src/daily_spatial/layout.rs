@@ -1,20 +1,22 @@
 //! Infinite cells, shared warp boundaries, curved projection and typography regions.
 use super::*;
-// Scale-aware typography: an enlarged short edge must not keep a narrow unscaled side panel.
+// A single bottom-left caption overlay, like the official wall: every card shape gets the same
+// insets and typography, with the artwork filling the whole card behind it.
 pub(super) fn caption_region(r: Rect) -> (f32, f32, f32, f32, bool, f32) {
     let short = r.w.min(r.h);
     let scale = short / 104.;
-    let side_w = r.w - short - 20.;
-    let side_h = r.h - 20.;
-    let below_w = r.w - 20.;
-    let below_h = r.h - short - 16.;
-    if r.w - r.h >= 70. && side_w >= 48. && side_h >= 46. {
-        (r.x + short + 10., r.y + 10., side_w, side_h, false, scale.min(side_w / 48.).min(side_h / 46.))
-    } else if r.h - r.w >= 64. && below_w >= 48. && below_h >= 46. {
-        (r.x + 10., r.y + short + 8., below_w, below_h, false, scale.min(below_w / 48.).min(below_h / 46.))
-    } else {
-        (r.x + 10. * scale, r.y + r.h - 54. * scale, r.w - 20. * scale, 46. * scale, true, scale)
-    }
+    let inset = short * 0.06;
+    let height = 60. * scale;
+    (r.x + inset, r.y + r.h - inset - height, r.w - 2. * inset, height, true, scale)
+}
+// Keep the curved-sheet projection in one place: Rust picking/projection and the GL vertex
+// shader share the radii through frame[5]/frame[6].
+const CAMERA_RX_FACTOR: f32 = 1.05;
+const CAMERA_RY_FACTOR: f32 = 1.35;
+const CAMERA_RX_MIN: f32 = 760.0;
+const CAMERA_RY_MIN: f32 = 920.0;
+pub(super) fn camera_radii(width: f32, height: f32) -> (f32, f32) {
+    ((width * CAMERA_RX_FACTOR).max(CAMERA_RX_MIN), (height * CAMERA_RY_FACTOR).max(CAMERA_RY_MIN))
 }
 pub(super) fn block(index: usize) -> (i32, i32) {
     if index == 0 {
@@ -159,7 +161,8 @@ impl State {
         (r.x + s / 2.0, r.y + s / 2.0)
     }
     pub(super) fn camera(&self) -> (f32, f32, f32, f32) {
-        (self.width / 2.0, self.height * 0.5, (self.width * 1.3).max(900.0), (self.height * 1.7).max(1100.0))
+        let (rx, ry) = camera_radii(self.width, self.height);
+        (self.width / 2.0, self.height * 0.5, rx, ry)
     }
     pub(super) fn projected(&self, x: f32, y: f32) -> (f32, f32, f32) {
         let (cx, cy, rx, ry) = self.camera();
