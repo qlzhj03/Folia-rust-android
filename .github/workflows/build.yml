@@ -306,6 +306,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - name: Download packaged artifacts
         uses: actions/download-artifact@v4
         with:
@@ -320,6 +322,12 @@ jobs:
         run: |
           set -euo pipefail
           BASE_VERSION="${BASE_VERSION%%-*}"
+          PREV_TAG="$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2>/dev/null || true)"
+          if [[ -n "$PREV_TAG" ]]; then
+            git log --no-merges --pretty=format:'%s' "${PREV_TAG}..HEAD" > commits.txt
+          else
+            git log --no-merges --pretty=format:'%s' -n 100 HEAD > commits.txt
+          fi
           node <<'NODE'
           const fs = require('fs');
           const channel = process.env.CHANNEL;
@@ -327,6 +335,32 @@ jobs:
             ? '.github/release-draft-template.md'
             : '.github/release-candidate-template.md';
           let template = fs.readFileSync(templatePath, 'utf8');
+          const groups = new Map([
+            ['feat', '新增'],
+            ['fix', '修复'],
+            ['perf', '优化'],
+            ['refactor', '重构'],
+            ['other', '其他'],
+          ]);
+          const items = new Map([...groups.keys()].map((key) => [key, []]));
+          for (const raw of fs.readFileSync('commits.txt', 'utf8').split(/\r?\n/)) {
+            const subject = raw.trim();
+            if (!subject || /^release:\s*v?\d/.test(subject)) continue;
+            const match = subject.match(/^([a-zA-Z]+)(?:\(([^)]*)\))?!?:\s*(.+)$/);
+            let key = 'other';
+            let text = subject;
+            if (match) {
+              const type = match[1].toLowerCase();
+              const scope = match[2] ? `[${match[2]}] ` : '';
+              text = `${scope}${match[3]}`;
+              if (type === 'feat' || type === 'fix' || type === 'perf' || type === 'refactor') key = type;
+            }
+            items.get(key).push(text);
+          }
+          const changelog = [...groups.entries()]
+            .filter(([key]) => items.get(key).length > 0)
+            .map(([key, title]) => `### ${title}\n\n${items.get(key).map((item) => `- ${item}`).join('\n')}`)
+            .join('\n\n') || '- 暂无更新内容';
           const replacements = {
             VERSION: process.env.RELEASE_VERSION || '',
             TAG: process.env.RELEASE_TAG || '',
@@ -334,6 +368,7 @@ jobs:
             PRERELEASE_LABEL: channel === 'stable' ? '' : (process.env.RELEASE_VERSION || '').replace(/^[0-9]+\.[0-9]+\.[0-9]+-/, ''),
             TARGET_REF: process.env.GITHUB_SHA || '',
             REPOSITORY: process.env.GITHUB_REPOSITORY || '',
+            CHANGELOG: changelog,
           };
           for (const [key, value] of Object.entries(replacements)) {
             template = template.split(`{{${key}}}`).join(value);
