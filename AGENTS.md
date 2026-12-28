@@ -37,6 +37,7 @@ Folia 的 Android 移植：Kotlin/Compose 界面 + Android Media3 外壳，业�
 
 - 改代码先开分支，通过 PR 合并到 `main`，不要直接向 `main` 提交或推送；不要为了验证流程随意推送分支或触发 CI。
 - 例外：正式版发版提交按 `.github/workflows/build.yml` 的约定在 `main` 上完成，提交信息严格为 `release: vA.B.C`，且同提交将 `folia-release` 改为 `A.B.C`。
+- 提交信息（至少面向用户的 `feat`/`fix` 等改动说明）必须使用中文描述；Release 更新说明会自动从上一个 `v*` tag 以来的提交生成，类型前缀和 scope 可保留英文。
 
 ## 仓库结构与注意事项
 
