@@ -84,12 +84,12 @@ internal fun PlayerPill(
         Column(Modifier.weight(1f).padding(end = 4.dp)) {
             Text(playback.title, color = ink, fontSize = 14.sp, fontWeight = FontWeight.Medium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(playback.artist.ifBlank { bridge.t("player.unknownArtist") }, color = secondary,
+            Text(playback.artist.ifBlank { tr("player.unknownArtist") }, color = secondary,
                 fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(4.dp))
             PillProgress(playback, accent)
         }
-        PillTransportButton(bridge.t(if (playback.state == TransportState.PLAYING) "player.pause" else "player.play"),
+        PillTransportButton(tr(if (playback.state == TransportState.PLAYING) "player.pause" else "player.play"),
             onClick = onToggle) {
             val pause = animateFloatAsState(if (playback.state == TransportState.PLAYING) 1f else 0f,
                 tween(160), label = "pillTransport")
@@ -104,7 +104,7 @@ internal fun PlayerPill(
                     Size(4 * unit, 16 * unit), CornerRadius(unit), alpha = pause.value)
             }
         }
-        PillTransportButton(bridge.t("ui.nextTrack"), enabled = playback.hasNext, onClick = onNext) {
+        PillTransportButton(tr("ui.nextTrack"), enabled = playback.hasNext, onClick = onNext) {
             Icon(painterResource(R.drawable.player_pill_next), contentDescription = null,
                 tint = ink.copy(alpha = if (playback.hasNext) 1f else .35f), modifier = Modifier.size(20.dp))
         }

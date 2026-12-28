@@ -81,7 +81,7 @@ fun PlayerPage(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(modifier = Modifier.fillMaxWidth()) {
-                TextButton(onClick = onBack) { Text(bridge.t("ui.back")) }
+                TextButton(onClick = onBack) { Text(tr("ui.back")) }
             }
             val image = cover
             if (image == null) {
@@ -89,8 +89,8 @@ fun PlayerPage(
             } else {
                 Image(image, contentDescription = null, modifier = Modifier.size(coverSize), contentScale = ContentScale.Crop)
             }
-            Text(playback.title.ifBlank { bridge.t("ui.noTrack") }, style = MaterialTheme.typography.headlineSmall)
-            Text(playback.artist.ifBlank { bridge.t("player.unknownArtist") }, style = MaterialTheme.typography.titleMedium)
+            Text(playback.title.ifBlank { tr("ui.noTrack") }, style = MaterialTheme.typography.headlineSmall)
+            Text(playback.artist.ifBlank { tr("player.unknownArtist") }, style = MaterialTheme.typography.titleMedium)
             val line = lyric.lines.getOrNull(lyric.lineIndex)
             if (line != null) {
                 Text(line.text, style = MaterialTheme.typography.bodyLarge)
@@ -101,13 +101,13 @@ fun PlayerPage(
             }
             PositionSlider(playback, onSeek)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onPrevious, enabled = playback.hasPrevious) { Text(bridge.t("ui.previousTrack")) }
+                TextButton(onClick = onPrevious, enabled = playback.hasPrevious) { Text(tr("ui.previousTrack")) }
                 TextButton(onClick = onToggle) {
-                    Text(if (playback.state == TransportState.PLAYING) bridge.t("player.pause") else bridge.t("player.play"))
+                    Text(if (playback.state == TransportState.PLAYING) tr("player.pause") else tr("player.play"))
                 }
-                TextButton(onClick = onNext, enabled = playback.hasNext) { Text(bridge.t("ui.nextTrack")) }
+                TextButton(onClick = onNext, enabled = playback.hasNext) { Text(tr("ui.nextTrack")) }
             }
-            TextButton(onClick = onCycleRepeat) { Text(repeatLabel(bridge, playback.repeatMode)) }
+            TextButton(onClick = onCycleRepeat) { Text(repeatLabel(playback.repeatMode)) }
             if (message != null) {
                 Text(message, color = MaterialTheme.colorScheme.error)
             }
@@ -147,10 +147,11 @@ private fun PositionSlider(playback: PlaybackSnapshot, onSeek: (Double) -> Unit)
     }
 }
 
-private fun repeatLabel(bridge: FoliaBridge, mode: RepeatMode): String {
+@Composable
+private fun repeatLabel(mode: RepeatMode): String {
     return when (mode) {
-        RepeatMode.ALL -> bridge.t("player.loopAll")
-        RepeatMode.ONE -> bridge.t("player.loopOne")
-        else -> bridge.t("player.loopOff")
+        RepeatMode.ALL -> tr("player.loopAll")
+        RepeatMode.ONE -> tr("player.loopOne")
+        else -> tr("player.loopOff")
     }
 }

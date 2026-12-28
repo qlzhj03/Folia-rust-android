@@ -44,7 +44,7 @@ internal fun CollectionHeading(title: String,summary: String,dark: Boolean,backd
         Column(
             Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(18.dp))
-                .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClickLabel = "搜索当前歌单", onClick = onClick) else Modifier),
+                .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClickLabel = tr("android.searchCurrentCollection"), onClick = onClick) else Modifier),
             horizontalAlignment=Alignment.CenterHorizontally,
         ) {
         AndroidView(factory={MarqueeTitleView(it)},update={view->

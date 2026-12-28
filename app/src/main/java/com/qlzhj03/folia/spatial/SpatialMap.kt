@@ -3,6 +3,7 @@ package com.qlzhj03.folia.spatial
 import com.qlzhj03.folia.LocalGripGate
 import com.qlzhj03.folia.GripGate
 import com.qlzhj03.folia.PinMusicBarSide
+import com.qlzhj03.folia.tr
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.toArgb
 import android.content.Context
@@ -182,6 +183,8 @@ fun SpatialMap(
     LaunchedEffect(controller.failure) { if(controller.failure!=null) sceneReady.value() }
     val accent=MaterialTheme.colorScheme.primary.toArgb()
     LaunchedEffect(dark,accent) { controller.renderer.setPalette(dark,accent) }
+    val appearance = FoliaApp.from(LocalContext.current).appearanceVersion
+    LaunchedEffect(appearance) { controller.renderer.refreshLyricsChip() }
     LaunchedEffect(playingKey,playing) { controller.setPlayback(playingKey,playing) }
     LaunchedEffect(focusRequest) {
         val index = focusRequest?.second ?: return@LaunchedEffect
@@ -273,11 +276,12 @@ fun SpatialMap(
             } },
             modifier=Modifier.fillMaxSize(),
         )
+        val lyricsActionLabel = tr("android.lyrics")
         Box(Modifier.fillMaxSize().semantics {
             val cell = accessibleLyricsCell
             if (cell >= 0 && interactive && sceneActive && !coveredByPlayer && camera == null &&
                 controller.ready && controller.entry == null && !controller.contextActive) {
-                customActions = listOf(CustomAccessibilityAction("歌词") { controller.openPlayingLyrics(cell); true })
+                customActions = listOf(CustomAccessibilityAction(lyricsActionLabel) { controller.openPlayingLyrics(cell); true })
             }
         }.pointerInteropFilter { if(interactive) controller.touch(it, collectionProjection) else true }
             .mapMouseGestures(interactive, collectionProjection) { controller.touch(it, collectionProjection) })
@@ -323,8 +327,8 @@ fun SpatialMap(
             if(controller.failure==null) {
                 if(sceneActive) SceneLoading(dark)
             } else {
-                SceneLabel(controller.failure!!,dark)
-                SceneIcon(SceneGlyph.Retry,"重试",dark,controller.rhineScene,onClick={controller.retry()})
+                SceneLabel(tr(controller.failure!!),dark)
+                SceneIcon(SceneGlyph.Retry,tr("android.retry"),dark,controller.rhineScene,onClick={controller.retry()})
             }
         }
     }
@@ -459,7 +463,7 @@ private class MapController(context: Context,source: (String)->ByteArray?,initia
     val renderer: DailySpatialRenderer=DailySpatialRenderer(context,density,covers,object: DailySpatialRenderer.Listener {
         override fun onReady() { if(!closed) { gpuReady=true;inFlight=false;resetClock=true;reveal() } }
         override fun onHdrReady(supported: Boolean) { hdrSupported=supported;hdr.setActive(hdrEnabled&&supported&&active&&visible,surfaceDisplay) }
-        override fun onFailure() { if(!closed) { cancelPreviewWarm();gpuReady=false;ready=false;failure="地图渲染初始化失败";inFlight=false } }
+        override fun onFailure() { if(!closed) { cancelPreviewWarm();gpuReady=false;ready=false;failure="android.mapInitFailed";inFlight=false } }
         override fun onDirty() { wake() }
         override fun onFrameComplete(values: FloatArray?,swapped: Boolean) {
             inFlight=false
@@ -885,7 +889,7 @@ private fun MapActionsOverlay(controller: MapController,frame: FloatArray,items:
     if(frame[A]<=.005f && frame[A+2]<=.005f) return
     val item=items.getOrNull(frame[A+5].toInt()) ?: return
     val favorite=controller.actions().favorite(item)
-    val labels=listOf(if(item.collection) "打开" else "播放","下一首播放",if(favorite) "取消收藏" else "收藏","不喜欢")
+    val labels=listOf(if(item.collection) tr("android.open") else tr("player.play"),tr("android.playNext"),if(favorite) tr("android.unfavorite") else tr("android.favorite"),tr("android.dislike"))
     val material=Color(controller.menuMaterial(item,dark))
     repeat(4) { i ->
         val o=A+96+i*4;val alpha=frame[A+116+i]
@@ -894,7 +898,7 @@ private fun MapActionsOverlay(controller: MapController,frame: FloatArray,items:
         val slots = 1 + (if (canRename) 1 else 0) + (if (canLyrics) 1 else 0)
         val w = if (slots > 1) (frame[o+2] - 6f * (slots - 1)) / slots else frame[o+2]
         val tileEnabled = alpha>.6f&&frame[A+3]==1f&&frame[A+26]<.5f
-        if (canRename && alpha>.005f) SpatialActionTile(5,"重命名",false,false,material,
+        if (canRename && alpha>.005f) SpatialActionTile(5,tr("android.rename"),false,false,material,
             enabled=tileEnabled,
             modifier=Modifier.offset((frame[o]+w+6f).dp,frame[o+1].dp)
                 .size(w.coerceAtLeast(1f).dp,frame[o+3].coerceAtLeast(1f).dp)
@@ -902,7 +906,7 @@ private fun MapActionsOverlay(controller: MapController,frame: FloatArray,items:
                 controller.command(16)
                 controller.actions().rename?.invoke(item)
             }
-        if (canLyrics && alpha>.005f) SpatialActionTile(4,"歌词",false,false,material,
+        if (canLyrics && alpha>.005f) SpatialActionTile(4,tr("android.lyrics"),false,false,material,
             enabled=tileEnabled,
             modifier=Modifier.offset((frame[o]+(w+6f)*(slots-1)).dp,frame[o+1].dp)
                 .size(w.coerceAtLeast(1f).dp,frame[o+3].coerceAtLeast(1f).dp)
@@ -924,8 +928,8 @@ private fun MapActionsOverlay(controller: MapController,frame: FloatArray,items:
     if(confirmationAlpha>.005f) Row(Modifier.offset((frame[A+18]-52).dp,(frame[A+19]-24).dp)
         .graphicsLayer { alpha=confirmationAlpha;scaleX=frame[A+25];scaleY=scaleX },horizontalArrangement=Arrangement.spacedBy(8.dp)) {
         val enabled=confirmationAlpha>.6f&&frame[A+3]==2f&&frame[A+26]<.5f
-        SceneIcon(SceneGlyph.Close,"取消",dark,controller.rhineScene,enabled=enabled,onClick={controller.command(16)})
-        SceneIcon(SceneGlyph.Check,"确认不喜欢",dark,controller.rhineScene,enabled=enabled,selected=true,onClick=controller::captureDislike)
+        SceneIcon(SceneGlyph.Close,tr("ui.cancel"),dark,controller.rhineScene,enabled=enabled,onClick={controller.command(16)})
+        SceneIcon(SceneGlyph.Check,tr("android.confirmDislike"),dark,controller.rhineScene,enabled=enabled,selected=true,onClick=controller::captureDislike)
     }
 }
 

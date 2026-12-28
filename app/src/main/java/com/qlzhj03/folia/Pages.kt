@@ -35,6 +35,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -55,7 +56,8 @@ fun LoginDialog(bridge: FoliaBridge, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var logoutError by remember { mutableStateOf<String?>(null) }
     val provider = remember { bridge.sessionSnapshot().provider.ifBlank { "netease" } }
-    val platform = remember(bridge,provider) { bridge.platforms().firstOrNull { it.id == provider } }
+    val appearance = FoliaApp.from(LocalContext.current).appearanceVersion
+    val platform = remember(bridge,provider,appearance) { bridge.platforms().firstOrNull { it.id == provider } }
     DisposableEffect(bridge,provider) { onDispose { bridge.cancelLogin() } }
     LaunchedEffect(provider) { bridge.beginLogin(provider) }
     val login by produceState(initialValue = bridge.loginSnapshot(), provider) {
@@ -69,10 +71,10 @@ fun LoginDialog(bridge: FoliaBridge, onDismiss: () -> Unit) {
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(platform?.loginTitle ?: bridge.t("home.loginTitle")) },
+        title = { Text(platform?.loginTitle ?: tr("home.loginTitle")) },
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(platform?.loginNote ?: bridge.t("home.loginNote"))
+                Text(platform?.loginNote ?: tr("home.loginNote"))
                 logoutError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (login.width > 0) {
                     Canvas(modifier = Modifier.size(220.dp).background(Color.White)) {
@@ -89,14 +91,14 @@ fun LoginDialog(bridge: FoliaBridge, onDismiss: () -> Unit) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
                 Text(when (login.phase) {
-                    LoginPhase.SCANNED -> bridge.t("home.qrScanned")
-                    LoginPhase.CONFIRMED -> bridge.t("home.loginSuccess") + " " + login.message
-                    LoginPhase.EXPIRED -> bridge.t("home.retryQr")
+                    LoginPhase.SCANNED -> tr("home.qrScanned")
+                    LoginPhase.CONFIRMED -> tr("home.loginSuccess") + " " + login.message
+                    LoginPhase.EXPIRED -> tr("home.retryQr")
                     LoginPhase.FAILED -> login.message
                     else -> ""
                 })
                 if (login.phase == LoginPhase.EXPIRED || login.phase == LoginPhase.FAILED) {
-                    Button(onClick = { bridge.beginLogin(provider) }) { Text(bridge.t("home.retryQr")) }
+                    Button(onClick = { bridge.beginLogin(provider) }) { Text(tr("android.refreshQrCode")) }
                 }
             }
         },
@@ -111,17 +113,17 @@ fun LoginDialog(bridge: FoliaBridge, onDismiss: () -> Unit) {
                             onDismiss()
                         } catch(error: Exception) {
                             if(error is kotlinx.coroutines.CancellationException) throw error
-                            logoutError = error.message ?: "退出登录失败"
+                            logoutError = error.message ?: bridge.t("android.logoutFailed")
                         } finally {
                             PlaybackService.requestRefresh()
                         }
                     }
-                }) { Text(bridge.t("ui.cancel")) }
+                }) { Text(tr("ui.cancel")) }
             } else {
-                TextButton(onClick = onDismiss) { Text(bridge.t("home.closeLogin")) }
+                TextButton(onClick = onDismiss) { Text(tr("home.closeLogin")) }
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(bridge.t("ui.back")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("ui.back")) } },
     )
 }
 
@@ -144,8 +146,8 @@ fun SearchPage(bridge: FoliaBridge, onBack: () -> Unit, onPlay: (List<LibraryTra
     }
     Surface(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.safeDrawingPadding().padding(top=80.dp).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = onBack) { Text(bridge.t("ui.back")) }
-            androidx.compose.material3.OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), label = { Text(bridge.t("libraryBravaisHome.searchPlaceholder")) }, singleLine = true)
+            TextButton(onClick = onBack) { Text(tr("ui.back")) }
+            androidx.compose.material3.OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), label = { Text(tr("libraryBravaisHome.searchPlaceholder")) }, singleLine = true)
             if (snapshot.loading) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
@@ -156,12 +158,12 @@ fun SearchPage(bridge: FoliaBridge, onBack: () -> Unit, onPlay: (List<LibraryTra
                 itemsIndexed(snapshot.tracks, key = { _, track -> track.id }) { index, track ->
                     Column(modifier = Modifier.fillMaxWidth().clickable { onPlay(snapshot.tracks, index) }.padding(vertical = 8.dp)) {
                         Text(track.title)
-                        Text(track.artist.ifBlank { bridge.t("player.unknownArtist") }, style = MaterialTheme.typography.bodySmall)
+                        Text(track.artist.ifBlank { tr("player.unknownArtist") }, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
             if (snapshot.hasMore) {
-                Button(onClick = { bridge.beginSearch(query, snapshot.nextOffset) }) { Text(bridge.t("home.loadMore")) }
+                Button(onClick = { bridge.beginSearch(query, snapshot.nextOffset) }) { Text(tr("home.loadMore")) }
             }
         }
     }
@@ -181,13 +183,13 @@ fun CollectionPage(bridge: FoliaBridge, collectionKey: String, onBack: () -> Uni
     }
     Surface(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.safeDrawingPadding().padding(top=80.dp).padding(16.dp)) {
-            TextButton(onClick = onBack) { Text(bridge.t("ui.back")) }
+            TextButton(onClick = onBack) { Text(tr("ui.back")) }
             Text(page.title, style = MaterialTheme.typography.titleLarge)
             if (page.loading) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
             }
             if (page.error.isNotEmpty()) {
-                Text(page.error, color = MaterialTheme.colorScheme.error)
+                Text(localizedMessage(page.error), color = MaterialTheme.colorScheme.error)
             }
             LazyColumn {
                 itemsIndexed(page.tracks, key = { _, track -> track.id }) { index, track ->
@@ -195,7 +197,7 @@ fun CollectionPage(bridge: FoliaBridge, collectionKey: String, onBack: () -> Uni
                         Text("${index + 1}", modifier = Modifier.padding(end = 12.dp))
                         Column {
                             Text(track.title)
-                            Text(track.artist.ifBlank { bridge.t("player.unknownArtist") }, style = MaterialTheme.typography.bodySmall)
+                            Text(track.artist.ifBlank { tr("player.unknownArtist") }, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }

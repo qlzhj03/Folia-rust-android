@@ -24,6 +24,7 @@ import kotlin.math.*
 
 internal class DailySpatialRenderer(context:Context?, private val displayDensity:Float, private val covers:DailySpatialCovers?, private val listener:Listener?, private val initialArtworkLimit: Int = 96) {
     private var capture:CaptureRequest? = null
+    private var lyricsChipTexture:Int = 0
     private val context:Context?
     private val thread:HandlerThread = HandlerThread("Folia-DailyWallGL")
     private val worker:Handler?
@@ -248,6 +249,21 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
             backgroundRevision = -1f
             rhineContextReady = false
             requestLast() })
+    }
+    fun refreshLyricsChip() {
+        if (closed) return
+        worker?.post({
+            if (closed || display === EGL14.EGL_NO_DISPLAY || eglContext === EGL14.EGL_NO_CONTEXT || eglSurface === EGL14.EGL_NO_SURFACE) return@post
+            val activeContext = context ?: return@post
+            try {
+                if (!EGL14.eglMakeCurrent(display, eglSurface, eglSurface, eglContext)) return@post
+                lyricsChipTexture = AlbumLyricsChip.upload(activeContext, lyricsChipTexture)
+                drawnRevision = -1f
+                requestLast()
+            } catch (failure: Exception) {
+                android.util.Log.e("DailySpatial", "Lyrics chip refresh failed", failure)
+            }
+        })
     }
     fun setPalette(dark:Boolean, accent:Int) {
         this.dark = dark
@@ -933,7 +949,7 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
         main.post({ if (!closed && textureOwner === owner) listener!!.onHdrReady(hdr) })
         android.util.Log.i("DailyHDR", if (hdrSurface) "FP16 scRGB output negotiated" else "SDR output fallback")
         EGL14.eglSwapInterval(display, 0) // No app-imposed swap cadence; the driver may apply its own constraints.
-        AlbumLyricsChip.upload(requireNotNull(context))
+        lyricsChipTexture = AlbumLyricsChip.upload(requireNotNull(context), lyricsChipTexture)
         program = 0
         val ids = IntArray(1)
         GLES30.glGenBuffers(1, ids, 0)
@@ -1849,6 +1865,7 @@ internal class DailySpatialRenderer(context:Context?, private val displayDensity
             EGL14.eglTerminate(display)
             EGL14.eglReleaseThread()
         }
+        lyricsChipTexture = 0
         display = EGL14.EGL_NO_DISPLAY
         eglContext = EGL14.EGL_NO_CONTEXT
         eglSurface = EGL14.EGL_NO_SURFACE

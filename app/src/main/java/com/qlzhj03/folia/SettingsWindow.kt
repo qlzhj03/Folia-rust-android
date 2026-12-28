@@ -61,14 +61,14 @@ private fun SettingsBody(bridge: FoliaBridge,dark: Boolean,interactive: Boolean)
     val settings=engine.settings
     val prefs=settings.value
     var section by remember {mutableStateOf("sound")}
-    val sections=remember {listOf("sound" to "声音","playback" to "播放","appearance" to "外观","advanced" to "高级","about" to "关于")}
+    val sections=listOf("sound" to tr("android.sound"),"playback" to tr("android.playback"),"appearance" to tr("android.appearance"),"advanced" to tr("android.advanced"),"about" to tr("android.about"))
     var menu by remember {mutableStateOf<String?>(null)}
     LaunchedEffect(interactive) {if(!interactive) menu=null}
     BackHandler(menu!=null){menu=null}
     var quality by remember {mutableStateOf(bridge.audioQuality())}
-    val qualities=remember {listOf("standard" to "标准","high" to "高品质","ultra" to "超高品质","lossless" to "无损","hires" to "Hi-Res")}
+    val qualities=listOf("standard" to tr("android.qualityStandard"),"high" to tr("android.qualityHigh"),"ultra" to tr("android.qualityUltra"),"lossless" to tr("android.qualityLossless"),"hires" to tr("android.qualityHires"))
     var language by remember {mutableStateOf(bridge.languagePreference())}
-    val languages=remember {listOf("system" to "跟随系统","zh-CN" to "简体中文","zh-TW" to "繁體中文","en" to "English")}
+    val languages=listOf("system" to tr("android.followSystem"),"zh-CN" to "简体中文","zh-TW" to "繁體中文","en" to "English")
     val ink=sceneInk(dark)
     val accent=MaterialTheme.colorScheme.primary
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.Top) {
@@ -91,20 +91,20 @@ private fun SettingsBody(bridge: FoliaBridge,dark: Boolean,interactive: Boolean)
         Column(Modifier.weight(1f)) {
             when(section) {
                 "sound" -> WindowGroup(null,dark) {
-                    SettingsToggle("低频增压","仅作用于内置扬声器",prefs.enabled,dark) {
+                    SettingsToggle(tr("android.bassBoost"),tr("android.bassBoostDesc"),prefs.enabled,dark) {
                         settings.update(settings.value.copy(enabled=it))
                     }
-                    SettingsToggle("智能强度","随系统音量自动调整",prefs.smart,dark) {
+                    SettingsToggle(tr("android.smartStrength"),tr("android.smartStrengthDesc"),prefs.smart,dark) {
                         settings.update(settings.value.copy(smart=it))
                     }
                     SettingsAdjustment(
-                        title="增强强度",display=if(prefs.smart) "自动" else String.format(Locale.ROOT,"%.1f",prefs.strength),
+                        title=tr("android.boostStrength"),display=if(prefs.smart) tr("android.auto") else String.format(Locale.ROOT,"%.1f",prefs.strength),
                         value=prefs.strength/30f,range=30f,enabled=!prefs.smart,dark=dark,
                         start="0",end="30",
                     ) {settings.update(settings.value.copy(strength=it*30f))}
                 }
                 "playback" -> WindowGroup(null,dark) {
-                    SettingsDropdown("在线播放音质",quality,qualities,dark,menu=="quality"&&interactive,
+                    SettingsDropdown(tr("android.onlineQuality"),quality,qualities,dark,menu=="quality"&&interactive,
                         onOpen={menu="quality"},onDismiss={menu=null}) {id->
                         if(id!=quality) {bridge.setAudioQuality(id);quality=id}
                         menu=null
@@ -112,28 +112,28 @@ private fun SettingsBody(bridge: FoliaBridge,dark: Boolean,interactive: Boolean)
                 }
                 "appearance" -> WindowGroup(null,dark) {
                     SettingsToggle("HDR",null,app.displaySettings.hdrEnabled,dark,app.displaySettings::setHdr)
-                    SettingsToggle("播放条居中展开","展开时居中，收起为圆钮仍随握持贴边",app.displaySettings.centerMusicBarEnabled,dark,app.displaySettings::setCenterMusicBar)
-                    SettingsToggle("点击空白处隐藏控制","歌词页轻点空白区域可手动隐藏或唤出控制栏",app.displaySettings.lyricsTapToHideEnabled,dark,app.displaySettings::setLyricsTapToHide)
-                    SettingsToggle("歌词页自动隐藏控制","播放时无操作自动隐藏浮层（横屏莫奈保留封面卡）",app.displaySettings.lyricsAutoHideEnabled,dark,app.displaySettings::setLyricsAutoHide)
+                    SettingsToggle(tr("android.centerMusicBar"),tr("android.centerMusicBarDesc"),app.displaySettings.centerMusicBarEnabled,dark,app.displaySettings::setCenterMusicBar)
+                    SettingsToggle(tr("android.tapToHideControls"),tr("android.tapToHideControlsDesc"),app.displaySettings.lyricsTapToHideEnabled,dark,app.displaySettings::setLyricsTapToHide)
+                    SettingsToggle(tr("android.autoHideLyricsControls"),tr("android.autoHideLyricsControlsDesc"),app.displaySettings.lyricsAutoHideEnabled,dark,app.displaySettings::setLyricsAutoHide)
                     AnimatedVisibility(
                         visible = app.displaySettings.lyricsAutoHideEnabled,
                         enter = expandVertically(tween(130, easing = FastOutSlowInEasing)) + fadeIn(tween(110)),
                         exit = shrinkVertically(tween(110, easing = FastOutSlowInEasing)) + fadeOut(tween(80)),
                     ) {
                         SettingsDetentSlider(
-                            title = "自动隐藏延时",
+                            title = tr("android.autoHideDelay"),
                             value = app.displaySettings.lyricsAutoHideSeconds.coerceIn(2, 10),
                             min = 2,
                             max = 10,
-                            unit = "秒",
+                            unit = tr("android.seconds"),
                             dark = dark,
                             onValueChange = app.displaySettings::setLyricsAutoHideDelay,
                         )
                     }
                     AppearanceChoices(app.displaySettings)
-                    SettingsDropdown("界面语言",language,languages,dark,menu=="language"&&interactive,
+                    SettingsDropdown(tr("android.interfaceLanguage"),language,languages,dark,menu=="language"&&interactive,
                         onOpen={menu="language"},onDismiss={menu=null}) {id->
-                        if(id!=language) {bridge.setLanguagePreference(id);language=id;engine.appearanceChanged()}
+                        if(id!=language) {bridge.setLanguagePreference(id);rememberLanguagePreference(app,id);language=id;engine.appearanceChanged()}
                         menu=null
                     }
                 }
@@ -200,9 +200,11 @@ private fun SettingsDropdown(title: String,value: String,options: List<Pair<Stri
         animationSpec = tween(150, easing = FastOutSlowInEasing),
         label = "dropdownChevron",
     )
+    val dropdownDescription=tr("android.dropdownContentDesc", "title" to title, "value" to selected)
+    val dropdownState=tr(if(expanded) "android.expanded" else "android.collapsed")
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().heightIn(min=64.dp).semantics(mergeDescendants=true) {
-            contentDescription="$title，当前$selected";stateDescription=if(expanded) "已展开" else "已收起"
+            contentDescription=dropdownDescription;stateDescription=dropdownState
         }.clickable(interactionSource=interaction,indication=null,role=Role.DropdownList) {
             if(expanded) onDismiss() else onOpen()
         },verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -293,11 +295,12 @@ private fun SettingsDetentSlider(
             WindowText("$currentValue $unit", accent, 14, FontWeight.SemiBold, lineHeight = 20)
         }
         Spacer(Modifier.height(6.dp))
+        val sliderDescription=tr("android.sliderContentDesc", "title" to title, "value" to currentValue.toString(), "unit" to unit)
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(34.dp)
-                .semantics { contentDescription = "$title，当前 $currentValue $unit" }
+                .semantics { contentDescription = sliderDescription }
                 .pointerInput(min, max) {
                     detectTapGestures { offset ->
                         updateFromX(offset.x, size.width.toFloat(), 12.dp.toPx())

@@ -159,7 +159,7 @@ internal fun PlaybackQueueOverlay(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            "播放队列 · ${tracks.size}",
+                            tr("android.queueCount", "count" to tracks.size.toString()),
                             color = colors.onSurface,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
@@ -174,7 +174,7 @@ internal fun PlaybackQueueOverlay(
                             Box(
                                 Modifier.clip(CircleShape)
                                     .background(colors.onSurface.copy(alpha = 0.08f))
-                                    .clickable(role = Role.Button, onClickLabel = "定位当前") {
+                                    .clickable(role = Role.Button, onClickLabel = tr("android.locateCurrent")) {
                                         scope.launch {
                                             listState.animateScrollToItem((playback.queueIndex - 1).coerceAtLeast(0))
                                         }
@@ -182,7 +182,7 @@ internal fun PlaybackQueueOverlay(
                                     .padding(horizontal = 10.dp, vertical = 5.dp),
                             ) {
                                 Text(
-                                    "定位",
+                                    tr("android.locate"),
                                     color = colors.primary,
                                     style = MaterialTheme.typography.labelSmall,
                                 )
@@ -191,7 +191,7 @@ internal fun PlaybackQueueOverlay(
                         Box(
                             Modifier.size(28.dp)
                                 .clip(CircleShape)
-                                .clickable(role = Role.Button, onClickLabel = "关闭队列", onClick = onDismiss),
+                                .clickable(role = Role.Button, onClickLabel = tr("android.closeQueue"), onClick = onDismiss),
                             contentAlignment = Alignment.Center,
                         ) {
                             CloseGlyph(colors.onSurfaceVariant, Modifier.size(12.dp))
@@ -200,7 +200,7 @@ internal fun PlaybackQueueOverlay(
 
                     if (tracks.isEmpty()) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("播放队列为空", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                            Text(tr("android.queueEmpty"), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                         }
                     } else {
                         LazyColumn(
@@ -252,7 +252,7 @@ internal fun PlaybackQueueOverlay(
                                     Box(
                                         Modifier.size(28.dp)
                                             .clip(CircleShape)
-                                            .clickable(role = Role.Button, onClickLabel = "移除") { onRemoveIndex(index) },
+                                            .clickable(role = Role.Button, onClickLabel = tr("android.remove")) { onRemoveIndex(index) },
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         CloseGlyph(colors.onSurfaceVariant.copy(alpha = 0.75f), Modifier.size(11.dp))
@@ -312,7 +312,7 @@ internal fun RepeatModePill(
                 indication = null,
                 enabled = enabled,
                 role = Role.Button,
-                onClickLabel = "切换播放模式",
+                onClickLabel = tr("android.switchRepeatMode"),
             ) {
                 optimisticAt = android.os.SystemClock.uptimeMillis()
                 displayMode = when (displayMode) {
@@ -341,10 +341,10 @@ internal fun RepeatModePill(
             label = "repeatLabel",
         ) { target ->
             val label = when (target) {
-                RepeatMode.OFF -> "顺序"
-                RepeatMode.ALL -> "列表循环"
-                RepeatMode.ONE -> "单曲循环"
-                RepeatMode.SHUFFLE -> "随机播放"
+                RepeatMode.OFF -> tr("android.repeatOrder")
+                RepeatMode.ALL -> tr("player.loopAll")
+                RepeatMode.ONE -> tr("player.loopOne")
+                RepeatMode.SHUFFLE -> tr("android.shuffle")
             }
             Text(
                 label,

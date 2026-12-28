@@ -58,12 +58,14 @@ internal fun BubbleSeekBar(playback: PlaybackSnapshot, enabled: Boolean, frost: 
     val gate = LocalGripGate.current
     val dark = LocalFoliaDark.current
     val ink = MaterialTheme.colorScheme.onSurface
+    val playbackDescription = tr("android.playbackProgress")
+    val progressDescription = tr("android.progressState", "elapsed" to elapsed, "remaining" to remaining.drop(1))
     Box(modifier.height(SeekHeight).graphicsLayer {
         scaleX = 1f + .012f*pressure.floatValue
         scaleY = 1f + .09f*pressure.floatValue
     }.clip(CircleShape).frostedBackdrop(frost,dark).semantics {
-        contentDescription = "播放进度"
-        stateDescription = "$elapsed，剩余 ${remaining.drop(1)}"
+        contentDescription = playbackDescription
+        stateDescription = progressDescription
         progressBarRangeInfo = ProgressBarRangeInfo(preview ?: pending ?: live,0f..1f)
         if (valid) setProgress { value ->
             val fraction = value.coerceIn(0f,1f)

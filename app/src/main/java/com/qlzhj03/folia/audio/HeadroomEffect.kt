@@ -71,7 +71,7 @@ internal class HeadroomEffect private constructor(val effect: AudioEffect,privat
                 } catch(error: Throwable) {failure=error}
                 finally {bestEffort {raw?.release()}}
             }
-            throw IllegalStateException("DynamicsProcessing 无法建立 +55 dB 回补",failure)
+            throw IllegalStateException("audio headroom (+55 dB) unavailable",failure)
         }
     }
 }

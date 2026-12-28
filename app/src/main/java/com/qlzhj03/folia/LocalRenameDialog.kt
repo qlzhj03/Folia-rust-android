@@ -135,7 +135,7 @@ internal fun LocalRenameDialog(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     WindowText(
-                        "重命名本地歌曲",
+                        tr("android.renameLocalSong"),
                         ink,
                         19,
                         FontWeight.SemiBold,
@@ -145,11 +145,12 @@ internal fun LocalRenameDialog(
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    val closeDescription = tr("android.closeRenameDialog")
                     Box(
                         Modifier.size(34.dp)
                             .clip(CircleShape)
                             .background(ink.copy(alpha = 0.07f))
-                            .semantics { contentDescription = "关闭重命名弹窗" }
+                            .semantics { contentDescription = closeDescription }
                             .clickable(enabled = !saving, role = Role.Button, onClick = onDismiss),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -162,9 +163,9 @@ internal fun LocalRenameDialog(
                 }
 
                 val hint = if (ext.isNotEmpty()) {
-                    "将保留 .$ext 扩展名，改名后自动按新歌名联网补全封面与歌词"
+                    tr("android.renameKeepsExtension", "ext" to ext)
                 } else {
-                    "改名后将自动按新歌名联网补全封面与歌词"
+                    tr("android.renameRefetchHint")
                 }
                 WindowText(hint, ink.copy(alpha = 0.58f), 12, lineHeight = 18)
 
@@ -223,7 +224,7 @@ internal fun LocalRenameDialog(
                             .padding(vertical = 11.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        WindowText("取消", ink.copy(alpha = 0.8f), 14, FontWeight.SemiBold, lineHeight = 20, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        WindowText(tr("ui.cancel"), ink.copy(alpha = 0.8f), 14, FontWeight.SemiBold, lineHeight = 20, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                     val trimmed = input.trim()
                     val canSave = !saving && trimmed.isNotEmpty() && !trimmed.contains('/') && !trimmed.contains('\\')
@@ -252,7 +253,7 @@ internal fun LocalRenameDialog(
                         contentAlignment = Alignment.Center,
                     ) {
                         WindowText(
-                            if (saving) "保存中" else "保存",
+                            if (saving) tr("android.saving") else tr("android.save"),
                             Color.White,
                             14,
                             FontWeight.SemiBold,

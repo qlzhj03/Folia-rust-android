@@ -8,6 +8,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.util.Log
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
 import com.qlzhj03.folia.bridge.FoliaBridge
 import com.qlzhj03.folia.bridge.PrefetchMode
 import java.util.Locale
@@ -57,6 +58,7 @@ class FoliaApp : Application() {
         CrashReporter.checkPendingNativeCrash(this)
         homeTab = runCatching { bridge.homeTab() }.getOrDefault("playlists")
         bridge.setSystemLocale(Locale.getDefault().toLanguageTag())
+        rememberLanguagePreference(this, bridge.languagePreference())
         audioEffects=com.qlzhj03.folia.audio.AudioEffects(this,bridge) {appearanceVersion++}
         updateManager = UpdateManager(this, bridge).apply {
             cleanupOnStartup()
@@ -108,3 +110,43 @@ class FoliaApp : Application() {
 }
 
 fun FoliaBridge.t(key: String): String = label(key)
+
+fun FoliaBridge.tf(key: String, vararg args: Pair<String, String>): String {
+    var text = label(key)
+    for ((name, value) in args) text = text.replace("{{$name}}", value)
+    return text
+}
+
+internal const val ERROR_KEY_PREFIX = "\u0000"
+
+/** Localized text that recomposes whenever the interface language changes. */
+@Composable
+internal fun tr(key: String, vararg args: Pair<String, String>): String {
+    val app = FoliaApp.from(LocalContext.current)
+    app.appearanceVersion
+    return if (args.isEmpty()) app.bridge.t(key) else app.bridge.tf(key, *args)
+}
+
+/** Resolves cache-safe error placeholders while keeping external error text unchanged. */
+@Composable
+internal fun localizedMessage(message: String): String {
+    return if (message.startsWith(ERROR_KEY_PREFIX)) tr(message.substring(1)) else message
+}
+
+private const val LOCALE_PREFS = "folia-locale"
+private const val KEY_LANGUAGE_PREFERENCE = "language_preference"
+
+internal fun rememberLanguagePreference(context: Context, preference: String) {
+    context.getSharedPreferences(LOCALE_PREFS, Context.MODE_PRIVATE)
+        .edit().putString(KEY_LANGUAGE_PREFERENCE, preference).apply()
+}
+
+internal fun crashLanguageTag(context: Context): String {
+    val preference = context.getSharedPreferences(LOCALE_PREFS, Context.MODE_PRIVATE)
+        .getString(KEY_LANGUAGE_PREFERENCE, "system")
+    return if (preference.isNullOrEmpty() || preference == "system") {
+        Locale.getDefault().toLanguageTag()
+    } else {
+        preference
+    }
+}

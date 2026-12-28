@@ -24,6 +24,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -63,6 +64,7 @@ internal fun LocalScanSheet(
     var magicScan by remember { mutableStateOf(true) }
     var folders by remember { mutableStateOf<List<String>>(emptyList()) }
     var notice by remember { mutableStateOf<String?>(null) }
+    var noticeKey by remember { mutableStateOf<String?>(null) }
 
     val scan by produceState(
         initialValue = ScanSnapshot(ScanPhase.IDLE, 0, 0, 0, 0, 0, 0, "", "", 0, 0, ""),
@@ -79,13 +81,15 @@ internal fun LocalScanSheet(
         folders = withContext(Dispatchers.IO) { runCatching { bridge.musicFolders() }.getOrDefault(emptyList()) }
     }
 
+    val context = LocalContext.current
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         val resolved = resolveTreeUriToPath(uri)
         if (resolved == null) {
-            notice = "无法解析所选目录路径，请选择内部存储或 SD 卡中的文件夹"
+            noticeKey = "android.scanPathUnresolved"
             return@rememberLauncherForActivityResult
         }
+        noticeKey = null
         notice = null
         scope.launch {
             val err = withContext(Dispatchers.IO) {
@@ -132,7 +136,7 @@ internal fun LocalScanSheet(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 WindowText(
-                    "本地音乐扫描",
+                    tr("android.localMusicScan"),
                     ink,
                     22,
                     FontWeight.SemiBold,
@@ -142,11 +146,12 @@ internal fun LocalScanSheet(
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                 )
+                val closeDescription = tr("android.closeScanPanel")
                 Box(
                     Modifier.size(36.dp)
                         .clip(CircleShape)
                         .background(ink.copy(alpha = 0.07f))
-                        .semantics { contentDescription = "关闭扫描面板" }
+                        .semantics { contentDescription = closeDescription }
                         .clickable(role = Role.Button, onClick = onDismiss),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -167,21 +172,21 @@ internal fun LocalScanSheet(
                     ScanProgressCard(scan, dark, ink, accent)
                 }
 
-                WindowGroup("扫描范围", dark) {
+                WindowGroup(tr("android.scanScope"), dark) {
                     Row(
                         Modifier.fillMaxWidth().padding(vertical = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        ModeChip("全部扫描", selected = scanAll, enabled = !running, ink = ink, accent = accent, modifier = Modifier.weight(1f)) {
+                        ModeChip(tr("android.scanAll"), selected = scanAll, enabled = !running, ink = ink, accent = accent, modifier = Modifier.weight(1f)) {
                             scanAll = true
                         }
-                        ModeChip("指定目录", selected = !scanAll, enabled = !running, ink = ink, accent = accent, modifier = Modifier.weight(1f)) {
+                        ModeChip(tr("android.scanSelectedDirs"), selected = !scanAll, enabled = !running, ink = ink, accent = accent, modifier = Modifier.weight(1f)) {
                             scanAll = false
                         }
                     }
                     if (scanAll) {
                         WindowText(
-                            "遍历内部存储下所有可访问目录（含子目录），自动跳过隐藏目录与系统缓存",
+                            tr("android.scanAllDesc"),
                             ink.copy(alpha = 0.58f),
                             12,
                             lineHeight = 18,
@@ -194,7 +199,7 @@ internal fun LocalScanSheet(
                         ) {
                             if (folders.isEmpty()) {
                                 WindowText(
-                                    "尚未添加目录，开始扫描时将默认扫描 内部存储/Music",
+                                    tr("android.scanNoFolders"),
                                     ink.copy(alpha = 0.55f),
                                     12,
                                     lineHeight = 18,
@@ -257,7 +262,7 @@ internal fun LocalScanSheet(
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 ScanPill(
-                                    label = "添加目录",
+                                    label = tr("android.addFolder"),
                                     textColor = accent,
                                     bgColor = accent.copy(alpha = 0.13f),
                                     enabled = !running,
@@ -269,18 +274,18 @@ internal fun LocalScanSheet(
                     }
                 }
 
-                WindowGroup("筛选规则", dark) {
+                WindowGroup(tr("android.scanFilters"), dark) {
                     Column(
                         Modifier.fillMaxWidth().padding(vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        WindowText("过滤过短音频", ink, 14, FontWeight.Medium, lineHeight = 20)
+                        WindowText(tr("android.scanFilterShort"), ink, 14, FontWeight.Medium, lineHeight = 20)
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            listOf(0 to "不限", 15 to "15 秒", 30 to "30 秒", 60 to "60 秒").forEach { [secs, label] ->
+                            listOf(0, 15, 30, 60).map { secs -> secs to if (secs == 0) tr("android.scanDurationUnlimited") else tr("android.scanDurationSeconds", "seconds" to secs.toString()) }.forEach { [secs, label] ->
                                 val selected = minDurationSecs == secs
                                 ScanPill(
                                     label = label,
@@ -299,8 +304,8 @@ internal fun LocalScanSheet(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Column(Modifier.weight(1f).padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            WindowText("16 进制文件头识别", ink, 14, FontWeight.Medium, lineHeight = 20)
-                            WindowText("不依赖后缀名，识别无后缀或改后缀的真音频", ink.copy(alpha = 0.55f), 12, lineHeight = 17)
+                            WindowText(tr("android.scanMagicHeader"), ink, 14, FontWeight.Medium, lineHeight = 20)
+                            WindowText(tr("android.scanMagicHeaderDesc"), ink.copy(alpha = 0.55f), 12, lineHeight = 17)
                         }
                         Switch(
                             checked = magicScan,
@@ -310,8 +315,9 @@ internal fun LocalScanSheet(
                     }
                 }
 
-                if (!notice.isNullOrBlank()) {
-                    WindowText(notice!!, MaterialTheme.colorScheme.error, 12, lineHeight = 18)
+                val noticeText = if (noticeKey != null) tr(noticeKey!!) else notice
+                if (!noticeText.isNullOrBlank()) {
+                    WindowText(noticeText, MaterialTheme.colorScheme.error, 12, lineHeight = 18)
                 }
             }
 
@@ -322,7 +328,7 @@ internal fun LocalScanSheet(
             ) {
                 if (running) {
                     ScanPrimaryButton(
-                        label = "取消扫描",
+                        label = tr("android.cancelScan"),
                         textColor = ink.copy(alpha = 0.85f),
                         bgColor = ink.copy(alpha = 0.10f),
                         modifier = Modifier.fillMaxWidth(),
@@ -331,11 +337,12 @@ internal fun LocalScanSheet(
                     }
                 } else {
                     ScanPrimaryButton(
-                        label = if (scanAll) "开始全部扫描" else "扫描指定目录",
+                        label = if (scanAll) tr("android.startScanAll") else tr("android.startScanSelected"),
                         textColor = Color.White,
                         bgColor = accent,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
+                        noticeKey = null
                         notice = null
                         scope.launch {
                             val err = withContext(Dispatchers.IO) {
@@ -363,9 +370,9 @@ private fun ScanProgressCard(scan: ScanSnapshot, dark: Boolean, ink: Color, acce
             when (scan.phase) {
                 ScanPhase.RUNNING -> {
                     val title = if (readingStage) {
-                        "正在解析标签与过滤时长 · $pct%"
+                        tr("android.scanParsingProgress", "percent" to pct.toString())
                     } else {
-                        "正在遍历目录并匹配音频特征…"
+                        tr("android.scanTraversing")
                     }
                     WindowText(title, accent, 14, FontWeight.SemiBold, lineHeight = 20, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     if (readingStage) {
@@ -382,15 +389,15 @@ private fun ScanProgressCard(scan: ScanSnapshot, dark: Boolean, ink: Color, acce
                             trackColor = ink.copy(alpha = 0.10f),
                         )
                     }
-                    val metrics = buildString {
-                        append("已扫描 ${scan.dirsScanned} 个目录 · 匹配 ${scan.seen} 个音频")
+                    val metrics = buildList {
+                        add(tr("android.scanSummary", "dirs" to scan.dirsScanned.toString(), "seen" to scan.seen.toString()))
                         if (readingStage) {
-                            append(" · 解析 ${scan.reading}/${scan.readingTotal}")
+                            add(tr("android.scanReadingCount", "done" to scan.reading.toString(), "total" to scan.readingTotal.toString()))
                         }
                         if (scan.filteredShort > 0) {
-                            append(" · 已过滤过短 ${scan.filteredShort}")
+                            add(tr("android.scanFilteredShort", "count" to scan.filteredShort.toString()))
                         }
-                    }
+                    }.joinToString(" · ")
                     WindowText(metrics, ink.copy(alpha = 0.72f), 12, lineHeight = 18)
                     if (scan.currentFile.isNotBlank()) {
                         WindowText(
@@ -406,9 +413,9 @@ private fun ScanProgressCard(scan: ScanSnapshot, dark: Boolean, ink: Color, acce
                 }
                 ScanPhase.DONE -> {
                     val headline = if (scan.stage == "cancelled") {
-                        "已取消扫描"
+                        tr("android.scanCancelled")
                     } else {
-                        "扫描完成 · 共收录 ${scan.total} 首歌曲"
+                        tr("android.scanDoneSummary", "count" to scan.total.toString())
                     }
                     WindowText(headline, accent, 14, FontWeight.SemiBold, lineHeight = 20)
                     LinearProgressIndicator(
@@ -418,14 +425,14 @@ private fun ScanProgressCard(scan: ScanSnapshot, dark: Boolean, ink: Color, acce
                         trackColor = ink.copy(alpha = 0.10f),
                     )
                     val summary = if (scan.stage == "cancelled") {
-                        "已遍历 ${scan.dirsScanned} 个目录"
+                        tr("android.scanVisitedDirs", "dirs" to scan.dirsScanned.toString())
                     } else {
-                        "遍历 ${scan.dirsScanned} 个目录 · 新增/更新 ${scan.updated} 首 · 过滤过短 ${scan.filteredShort} 个"
+                        tr("android.scanDoneDetail", "dirs" to scan.dirsScanned.toString(), "updated" to scan.updated.toString(), "filtered" to scan.filteredShort.toString())
                     }
                     WindowText(summary, ink.copy(alpha = 0.68f), 12, lineHeight = 18)
                 }
                 ScanPhase.FAILED -> {
-                    WindowText(scan.error.ifBlank { "扫描失败" }, MaterialTheme.colorScheme.error, 13, FontWeight.Medium, lineHeight = 19)
+                    WindowText(scan.error.ifBlank { tr("android.scanFailed") }, MaterialTheme.colorScheme.error, 13, FontWeight.Medium, lineHeight = 19)
                 }
                 ScanPhase.IDLE -> Unit
             }
@@ -498,11 +505,12 @@ private fun ScanPrimaryButton(
     }
 }
 
+@Composable
 private fun prettyStoragePath(raw: String): String {
     val prefix = "/storage/emulated/0"
     return when {
-        raw == prefix -> "内部存储"
-        raw.startsWith("$prefix/") -> "内部存储/${raw.removePrefix("$prefix/")}"
+        raw == prefix -> tr("android.internalStorage")
+        raw.startsWith("$prefix/") -> "${tr("android.internalStorage")}/${raw.removePrefix("$prefix/")}"
         else -> raw
     }
 }

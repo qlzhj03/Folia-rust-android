@@ -216,7 +216,7 @@ internal fun SpatialSearchBubble(
                         SearchGlyph(colors.onSurfaceVariant, Modifier.size(15.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            "搜索歌曲或歌单",
+                            tr("android.searchSongsOrPlaylists"),
                             color = colors.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall,
                             maxLines = 1,
@@ -255,7 +255,7 @@ internal fun SpatialSearchBubble(
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                         if (query.isEmpty()) {
                             Text(
-                                if (scope == SearchScope.CURRENT) "在「$scopeTitle」中搜索定位" else "全网搜索歌曲或歌手",
+                                if (scope == SearchScope.CURRENT) tr("android.searchInScope", "scope" to scopeTitle) else tr("android.searchOnlineSongsOrArtists"),
                                 color = colors.onSurfaceVariant.copy(alpha = 0.72f),
                                 style = MaterialTheme.typography.bodyMedium,
                                 maxLines = 1,
@@ -284,7 +284,7 @@ internal fun SpatialSearchBubble(
                         Box(
                             Modifier.size(24.dp)
                                 .clip(CircleShape)
-                                .clickable(role = Role.Button, onClickLabel = "清空") { field.edit { replace(0, length, "") } },
+                                .clickable(role = Role.Button, onClickLabel = tr("android.clear")) { field.edit { replace(0, length, "") } },
                             contentAlignment = Alignment.Center,
                         ) {
                             CloseGlyph(colors.onSurfaceVariant, Modifier.size(12.dp))
@@ -298,7 +298,7 @@ internal fun SpatialSearchBubble(
                         .padding(horizontal = 10.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("取消", color = colors.primary, style = MaterialTheme.typography.labelLarge)
+                    Text(tr("ui.cancel"), color = colors.primary, style = MaterialTheme.typography.labelLarge)
                 }
             }
 
@@ -309,7 +309,7 @@ internal fun SpatialSearchBubble(
                     onClick = { scope = SearchScope.CURRENT },
                 )
                 ScopeChip(
-                    label = "全网搜索",
+                    label = tr("android.onlineSearch"),
                     selected = scope == SearchScope.ONLINE,
                     onClick = { scope = SearchScope.ONLINE },
                 )
@@ -318,7 +318,7 @@ internal fun SpatialSearchBubble(
             if (scope == SearchScope.CURRENT) {
                 if (matched.isEmpty()) {
                     Text(
-                        "当前列表未找到「$trimmed」",
+                        tr("android.notFoundInScope", "query" to trimmed),
                         color = colors.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp),
@@ -368,7 +368,7 @@ internal fun SpatialSearchBubble(
                                         .background(colors.onSurface.copy(alpha = 0.08f))
                                         .clickable(
                                             role = Role.Button,
-                                            onClickLabel = if (hit.item.collection) "打开" else "播放",
+                                            onClickLabel = if (hit.item.collection) tr("android.open") else tr("player.play"),
                                         ) {
                                             keyboard?.hide()
                                             onDismiss()
@@ -387,7 +387,7 @@ internal fun SpatialSearchBubble(
             } else {
                 if (trimmed.isEmpty()) {
                     Text(
-                        "输入关键词搜索全网歌曲",
+                        tr("android.onlineSearchHint"),
                         color = colors.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp),
@@ -400,7 +400,7 @@ internal fun SpatialSearchBubble(
                         Text(onlineSnapshot.error, color = colors.error, style = MaterialTheme.typography.bodySmall)
                     } else if (!onlineSnapshot.loading && onlineSnapshot.tracks.isEmpty()) {
                         Text(
-                            "未找到相关歌曲",
+                            tr("android.noMatchingSongs"),
                             color = colors.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp),
@@ -433,7 +433,7 @@ internal fun SpatialSearchBubble(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
-                                            track.artist.ifBlank { bridge.t("player.unknownArtist") },
+                                            track.artist.ifBlank { tr("player.unknownArtist") },
                                             color = colors.onSurfaceVariant,
                                             style = MaterialTheme.typography.bodySmall,
                                             maxLines = 1,

@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qlzhj03.folia.R
+import com.qlzhj03.folia.tr
 
 /** DailySpatialActionTile drawing port. Pose/alpha belong exclusively to the original Rust frame. */
 @Composable
@@ -37,7 +38,7 @@ internal fun SpatialActionTile(action: Int,label: String,collection: Boolean,fav
     val text=remember(density.density,density.fontScale) {Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize=with(density){12.sp.toPx()};textAlign=Paint.Align.CENTER
     }}
-    val lines=remember(action,label) {if(action==1) listOf("下一首","播放") else listOf(label)}
+    val lines=if(action==1) listOf(tr("ui.nextTrack"),tr("player.play")) else listOf(label)
     val dislike=remember {dislikeHeart()}
     val glyphPaint=remember {Paint(Paint.ANTI_ALIAS_FLAG)}
     val slashPaint=remember {Paint(Paint.ANTI_ALIAS_FLAG).apply {strokeCap=Paint.Cap.ROUND;strokeWidth=24*.085f}}

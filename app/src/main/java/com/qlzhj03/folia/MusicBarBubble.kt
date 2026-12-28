@@ -180,33 +180,32 @@ internal fun MusicBarBubble(
     val qualityId by produceState("", bridge, playback.provider, playback.trackId, playback.onlineId) {
         value = withContext(Dispatchers.IO) { runCatching { bridge.audioQuality() }.getOrDefault("") }
     }
-    val trackBadge = remember(playback.provider, playback.path, providerNames, qualityId) {
+    val localMusicLabel = tr("android.localMusic")
+    val qualityOnlineLabel = tr("android.qualityOnline")
+    val qualityLabels = listOf("hires", "lossless", "ultra", "high", "standard").associateWith { id ->
+        tr("android.quality${id.replaceFirstChar { it.uppercase() }}")
+    }
+    val trackBadge = remember(playback.provider, playback.path, providerNames, qualityId, localMusicLabel, qualityOnlineLabel, qualityLabels) {
         if (playback.provider.isBlank()) {
             val ext = playback.path.substringAfterLast('.', "").uppercase().takeIf { it.length in 2..5 } ?: "AUDIO"
-            ext to "本地音乐"
+            ext to localMusicLabel
         } else {
-            val qualityLabel = when (qualityId) {
-                "hires" -> "Hi-Res"
-                "lossless" -> "无损"
-                "ultra" -> "超高品质"
-                "high" -> "高品质"
-                "standard" -> "标准"
-                else -> "在线"
-            }
-            qualityLabel to (providerNames[playback.provider] ?: playback.provider)
+            (qualityLabels[qualityId] ?: qualityOnlineLabel) to (providerNames[playback.provider] ?: playback.provider)
         }
     }
     val issueText = when (playback.issue) {
-        PlaybackIssue.SUBSCRIPTION_REQUIRED -> bridge.t("status.songSubscriptionRequired")
-            .replace("{{provider}}", providerNames[playback.provider] ?: playback.provider)
-        PlaybackIssue.CUSTOM_SOURCE_UNAVAILABLE -> bridge.t("status.customSourceUnavailable")
+        PlaybackIssue.SUBSCRIPTION_REQUIRED -> tr(
+            "status.songSubscriptionRequired",
+            "provider" to (providerNames[playback.provider] ?: playback.provider),
+        )
+        PlaybackIssue.CUSTOM_SOURCE_UNAVAILABLE -> tr("status.customSourceUnavailable")
         null -> null
     }
     val previewText = when {
         playback.queueLength == 0 -> ""
         issueText != null -> issueText
-        playback.loading -> bridge.t("home.loading")
-        else -> playback.currentLyric ?: bridge.t("ui.noLyricsAvailable")
+        playback.loading -> tr("home.loading")
+        else -> playback.currentLyric ?: tr("ui.noLyricsAvailable")
     }
     val density = LocalDensity.current
     val clearance = LocalPlayerClearance.current
@@ -268,7 +267,7 @@ internal fun MusicBarBubble(
                 .heightIn(max=maxOf(viewport.height,pose.width+96f,120f).dp),
             motion = motion, frame = frame, active = active, right = true, liveHeight = true,
             frost = frost, dark = LocalFoliaDark.current, avatar = cover,
-            label = "展开播放条", title = null, artworkPlaceholder = { RecordSleeve() },
+            label = tr("android.expandPlayerBar"), title = null, artworkPlaceholder = { RecordSleeve() },
             onPressed = { pressed = it },
             onGeometryChanged = { Snapshot.withoutReadObservation { geometry++ } },
             onClick = { interaction++; onExpanded(true) },
@@ -293,7 +292,7 @@ internal fun MusicBarBubble(
                 onPrevious = { interaction++; action { bridge.previous() } },
                 onToggle = { interaction++; onToggle() },
                 onNext = { interaction++; action { bridge.next() } },
-                lyricsLabel = bridge.t("localMusic.lyrics"), previewText = previewText, hasIssue = issueText != null,
+                lyricsLabel = tr("android.lyrics"), previewText = previewText, hasIssue = issueText != null,
                 modifier = Modifier.musicBarIdleTimeout(expanded && !queueOpen && !reflowing && !lyricsHeld && !pressed && !seekHeld && !playback.loading, interaction) { onExpanded(false) }
                     .then(recover),
             )
@@ -345,7 +344,7 @@ private fun BubblePlayerPanel(
 ) {
     val colors = MaterialTheme.colorScheme
     val navigation = LocalCornerNavigation.current
-    val backLabel = "返回"
+    val backLabel = tr("ui.back")
     val playing = playback.state == TransportState.PLAYING || (playback.loading && playback.state != TransportState.PAUSED)
     val hasTrack = playback.queueLength > 0
     val credits = remember(playback.artist, playback.album) {
@@ -354,11 +353,11 @@ private fun BubblePlayerPanel(
     // Both rows keep their final text layout while the original content fling brings them out of the corner.
     Layout(modifier = modifier, content = {
         Box(Modifier.clip(RoundedCornerShape((13f + 13f*fusion.value).dp))
-            .clickable(enabled = enabled && canFold, role = Role.Button, onClickLabel = "收起播放条", onClick = onFold)) {
+            .clickable(enabled = enabled && canFold, role = Role.Button, onClickLabel = tr("android.collapsePlayerBar"), onClick = onFold)) {
             // Sample only the artwork; neither button can feed its previous glass
             // back into the next blur frame during rotation.
             Box(Modifier.fillMaxSize().frostSource(coverFrost)) {
-                if (cover != null) Image(cover, "专辑封面", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                if (cover != null) Image(cover, tr("android.albumCover"), Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 else RecordSleeve()
             }
             // The portrait avatar/back capsule is hidden in landscape. Keep its
@@ -384,7 +383,7 @@ private fun BubblePlayerPanel(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-                Text(playback.title.ifBlank { "暂无播放" }, color = colors.onSurface,
+                Text(playback.title.ifBlank { tr("android.noTrackPlaying") }, color = colors.onSurface,
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (credits.isNotEmpty()) Text(credits, color = colors.onSurfaceVariant,
@@ -394,7 +393,7 @@ private fun BubblePlayerPanel(
                 Modifier.size(36.dp)
                     .clip(CircleShape)
                     .background(if (queueOpen) colors.primary.copy(alpha = 0.16f) else colors.onSurface.copy(alpha = 0.06f))
-                    .clickable(enabled = enabled && fusion.value < .5f, role = Role.Button, onClickLabel = "播放队列", onClick = onToggleQueue),
+                    .clickable(enabled = enabled && fusion.value < .5f, role = Role.Button, onClickLabel = tr("queue.title"), onClick = onToggleQueue),
                 contentAlignment = Alignment.Center,
             ) {
                 QueueGlyph(if (queueOpen) colors.primary else colors.onSurfaceVariant, Modifier.size(18.dp))
@@ -465,12 +464,12 @@ private fun BubblePlayerPanel(
                 }
             }
         }) {
-            PlayerTransport(R.drawable.salam_transport_previous_icon, "上一首", enabled && playback.hasPrevious,
+            PlayerTransport(R.drawable.salam_transport_previous_icon, tr("ui.previousTrack"), enabled && playback.hasPrevious,
                 onPrevious, Modifier.weight(1f).height(48.dp), direction = -1, compactWeight = 1f,
                 available = playback.hasPrevious, compactIconHeight = 15.5.dp)
             Box(Modifier.weight(1f).height(48.dp), contentAlignment = Alignment.Center) {
                 PlayerTransport(if (playing) R.drawable.salam_transport_play else R.drawable.salam_transport_pause,
-                    if (playing) "暂停" else "播放", enabled && hasTrack, onToggle,
+                    if (playing) tr("player.pause") else tr("player.play"), enabled && hasTrack, onToggle,
                     Modifier.fillMaxSize().background(colors.primary.copy(alpha = .10f), CircleShape),
                     compactWeight = 1f, available = hasTrack)
                 if (enabled && hasTrack && playback.loading) {
@@ -478,7 +477,7 @@ private fun BubblePlayerPanel(
                         color = colors.primary, strokeWidth = 1.5.dp)
                 }
             }
-            PlayerTransport(R.drawable.salam_transport_next, "下一首", enabled && playback.hasNext,
+            PlayerTransport(R.drawable.salam_transport_next, tr("ui.nextTrack"), enabled && playback.hasNext,
                 onNext, Modifier.weight(1f).height(48.dp), direction = 1, compactWeight = 1f,
                 available = playback.hasNext, compactIconHeight = 15.5.dp)
         }

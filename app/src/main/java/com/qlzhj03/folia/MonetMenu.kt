@@ -202,14 +202,14 @@ internal fun BoxScope.MonetMenu(settings: MonetPreferences, dark: Boolean, frost
     var open by remember { mutableStateOf(false) }
     var pressed by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
             importing = true
-            error = null
+            error = false
             try { settings.importPortrait(context, uri) }
             catch (e: CancellationException) { throw e }
-            catch (_: Exception) { error = "无法读取这张图片，请重新选择。" }
+            catch (_: Exception) { error = true }
             finally { importing = false }
         }
     }
@@ -264,7 +264,7 @@ internal fun BoxScope.MonetMenu(settings: MonetPreferences, dark: Boolean, frost
             .heightIn(max = maxMenuHeight)
             .then(if (landscape) Modifier.widthIn(max = 320.dp) else Modifier),
             attachedToPlayer = true, motion = motion, frame = frame, active = open || moving, right = false, frost = frost, dark = dark,
-            avatar = null, label = "歌词设置", title = "歌词设置", dockWidth = dockWidth, dockHeight = dockHeight,
+            avatar = null, label = tr("android.lyricsSettings"), title = tr("android.lyricsSettings"), dockWidth = dockWidth, dockHeight = dockHeight,
             artworkPlaceholder = {
                 Box(
                     Modifier.fillMaxSize(),
@@ -288,48 +288,48 @@ internal fun BoxScope.MonetMenu(settings: MonetPreferences, dark: Boolean, frost
                         settings.updateStyle(if (it) "nebbia" else "monet")
                     }
                     if (isNebbia) {
-                        LyricsCardGroup("手写与雾气") {
-                            LyricsSlider("歌词字号", "${(nebbia.fontScale * 100).roundToInt()}%",
+                        LyricsCardGroup(tr("android.lyricsHandwritingMist")) {
+                            LyricsSlider(tr("android.lyricsFontSize"), "${(nebbia.fontScale * 100).roundToInt()}%",
                                 nebbia.fontScale, 0.7f..1.4f) {
                                 settings.updateNebbia(nebbia.copy(fontScale = (it * 20).roundToInt() / 20f))
                             }
                             LyricsDivider()
-                            LyricsSlider("笔触粗细", "${(nebbia.strokeWidth * 100).roundToInt()}",
+                            LyricsSlider(tr("android.lyricsStrokeWidth"), "${(nebbia.strokeWidth * 100).roundToInt()}",
                                 nebbia.strokeWidth, 0.04f..0.16f) {
                                 settings.updateNebbia(nebbia.copy(strokeWidth = (it * 200).roundToInt() / 200f))
                             }
                             LyricsDivider()
-                            LyricsSlider("书写速度", "${"%.1fx".format(java.util.Locale.US, nebbia.writeSpeed)}",
+                            LyricsSlider(tr("android.lyricsWriteSpeed"), "${"%.1fx".format(java.util.Locale.US, nebbia.writeSpeed)}",
                                 nebbia.writeSpeed, 0.4f..2.2f) {
                                 settings.updateNebbia(nebbia.copy(writeSpeed = (it * 10).roundToInt() / 10f))
                             }
                             LyricsDivider()
-                            LyricsSlider("雾气浓度", "${(nebbia.mist * 100).roundToInt()}%",
+                            LyricsSlider(tr("android.lyricsMistDensity"), "${(nebbia.mist * 100).roundToInt()}%",
                                 nebbia.mist, 0.25f..1.0f) {
                                 settings.updateNebbia(nebbia.copy(mist = (it * 20).roundToInt() / 20f))
                             }
                             LyricsDivider()
-                            LyricsSlider("重雾时长", "${"%.1fs".format(java.util.Locale.US, nebbia.refog)}",
+                            LyricsSlider(tr("android.lyricsRefogDuration"), "${"%.1fs".format(java.util.Locale.US, nebbia.refog)}",
                                 nebbia.refog, 1.0f..10.0f) {
                                 settings.updateNebbia(nebbia.copy(refog = (it * 2).roundToInt() / 2f))
                             }
                             LyricsDivider()
-                            MonetSwitch("手指擦除", nebbia.fingerWipe) {
+                            MonetSwitch(tr("android.lyricsFingerWipe"), nebbia.fingerWipe) {
                                 settings.updateNebbia(nebbia.copy(fingerWipe = it))
                             }
                         }
-                        LyricsCardGroup("雨夜窗景") {
-                            LyricsSlider("车速", "${"%.1fx".format(java.util.Locale.US, nebbia.busSpeed)}",
+                        LyricsCardGroup(tr("android.lyricsRainWindow")) {
+                            LyricsSlider(tr("android.lyricsBusSpeed"), "${"%.1fx".format(java.util.Locale.US, nebbia.busSpeed)}",
                                 nebbia.busSpeed, 0.0f..2.5f) {
                                 settings.updateNebbia(nebbia.copy(busSpeed = (it * 10).roundToInt() / 10f))
                             }
                             LyricsDivider()
-                            LyricsSlider("霓虹亮度", "${(nebbia.neon * 100).roundToInt()}%",
+                            LyricsSlider(tr("android.lyricsNeonBrightness"), "${(nebbia.neon * 100).roundToInt()}%",
                                 nebbia.neon, 0.0f..2.0f) {
                                 settings.updateNebbia(nebbia.copy(neon = (it * 10).roundToInt() / 10f))
                             }
                             LyricsDivider()
-                            LyricsSlider("雨滴密度", "${(nebbia.rainHit * 100).roundToInt()}%",
+                            LyricsSlider(tr("android.lyricsRainDensity"), "${(nebbia.rainHit * 100).roundToInt()}%",
                                 nebbia.rainHit, 0.0f..2.5f) {
                                 settings.updateNebbia(nebbia.copy(rainHit = (it * 10).roundToInt() / 10f))
                             }
@@ -340,17 +340,17 @@ internal fun BoxScope.MonetMenu(settings: MonetPreferences, dark: Boolean, frost
                             onDone = { open = false },
                         )
                     } else {
-                        LyricsCardGroup("排版与频谱") {
-                            LyricsSlider("歌词字号", "${(options.fontScale * 100).roundToInt()}%",
+                        LyricsCardGroup(tr("android.lyricsLayoutSpectrum")) {
+                            LyricsSlider(tr("android.lyricsFontSize"), "${(options.fontScale * 100).roundToInt()}%",
                                 options.fontScale, .7f..1.5f) {
                                 settings.update(options.copy(fontScale = (it * 20).roundToInt() / 20f))
                             }
                             LyricsDivider()
-                            MonetSwitch("关键词着色", options.keywordColoring) {
+                            MonetSwitch(tr("android.lyricsKeywordColoring"), options.keywordColoring) {
                                 settings.update(options.copy(keywordColoring = it))
                             }
                             LyricsDivider()
-                            MonetSwitch("显示音频频谱", options.showSpectrum) {
+                            MonetSwitch(tr("android.lyricsShowSpectrum"), options.showSpectrum) {
                                 settings.update(options.copy(showSpectrum = it))
                             }
                             AnimatedVisibility(
@@ -360,23 +360,23 @@ internal fun BoxScope.MonetMenu(settings: MonetPreferences, dark: Boolean, frost
                             ) {
                                 Column {
                                     LyricsDivider()
-                                    LyricsSegmentedRow("频谱样式", "柱状", "曲线", options.lineSpectrum) {
+                                    LyricsSegmentedRow(tr("android.lyricsSpectrumStyle"), tr("android.lyricsSpectrumBars"), tr("android.lyricsSpectrumLine"), options.lineSpectrum) {
                                         settings.update(options.copy(lineSpectrum = it))
                                     }
                                 }
                             }
                         }
-                        LyricsCardGroup("宽屏肖像") {
-                            MonetSwitch("显示肖像拖动柄", options.showHanger) {
+                        LyricsCardGroup(tr("android.lyricsWidePortrait")) {
+                            MonetSwitch(tr("android.lyricsShowPortraitHandle"), options.showHanger) {
                                 settings.update(options.copy(showHanger = it))
                             }
                             LyricsDivider()
-                            LyricsSegmentedRow("肖像比例", "方形", "长方形", !options.squarePortrait) {
+                            LyricsSegmentedRow(tr("android.lyricsPortraitRatio"), tr("android.lyricsPortraitSquare"), tr("android.lyricsPortraitRect"), !options.squarePortrait) {
                                 settings.update(options.copy(squarePortrait = !it))
                             }
                             if (options.portraitPath.isNotEmpty()) {
                                 LyricsDivider()
-                                LyricsSegmentedRow("肖像来源", "封面", "自选", options.useCustom) {
+                                LyricsSegmentedRow(tr("android.lyricsPortraitSource"), tr("android.lyricsPortraitCover"), tr("android.lyricsPortraitCustom"), options.useCustom) {
                                     settings.update(options.copy(useCustom = it))
                                 }
                             }
@@ -386,7 +386,7 @@ internal fun BoxScope.MonetMenu(settings: MonetPreferences, dark: Boolean, frost
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 LyricsPillButton(
-                                    label = if (importing) "正在读取…" else "选择肖像图片",
+                                    label = if (importing) tr("android.lyricsReadingImage") else tr("android.lyricsChoosePortrait"),
                                     primary = false,
                                     enabled = !importing,
                                     modifier = Modifier.weight(1f),
@@ -394,15 +394,15 @@ internal fun BoxScope.MonetMenu(settings: MonetPreferences, dark: Boolean, frost
                                 )
                                 if (options.portraitPath.isNotEmpty()) {
                                     LyricsPillButton(
-                                        label = "清除图片",
+                                        label = tr("android.lyricsClearImage"),
                                         primary = false,
                                         enabled = !importing,
                                         onClick = { settings.update(options.copy(portraitPath = "", useCustom = false)) },
                                     )
                                 }
                             }
-                            error?.let {
-                                Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp,
+                            if (error) {
+                                Text(tr("android.monetImageReadFailed"), color = MaterialTheme.colorScheme.error, fontSize = 12.sp,
                                     modifier = Modifier.padding(bottom = 6.dp))
                             }
                         }
@@ -421,11 +421,11 @@ internal fun BoxScope.MonetMenu(settings: MonetPreferences, dark: Boolean, frost
 @Composable
 private fun LyricsStylePicker(isNebbia: Boolean, onSelectNebbia: (Boolean) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("歌词样式", fontSize = 13.sp, fontWeight = FontWeight.Medium,
+        Text(tr("android.lyricsStyle"), fontSize = 13.sp, fontWeight = FontWeight.Medium,
             color = LocalContentColor.current.copy(alpha = 0.72f))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             StylePreviewCard(
-                title = "莫奈",
+                title = tr("android.lyricsMonet"),
                 subtitle = "Monet",
                 selected = !isNebbia,
                 nebbia = false,
@@ -433,7 +433,7 @@ private fun LyricsStylePicker(isNebbia: Boolean, onSelectNebbia: (Boolean) -> Un
                 onClick = { onSelectNebbia(false) },
             )
             StylePreviewCard(
-                title = "雾笺",
+                title = tr("android.lyricsNebbia"),
                 subtitle = "Nebbia",
                 selected = isNebbia,
                 nebbia = true,
@@ -691,8 +691,8 @@ private fun LyricsFooterActions(resetEnabled: Boolean, onReset: () -> Unit, onDo
         Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        LyricsPillButton("恢复默认", primary = false, enabled = resetEnabled, modifier = Modifier.weight(1f), onClick = onReset)
-        LyricsPillButton("完成", primary = true, enabled = true, modifier = Modifier.weight(1f), onClick = onDone)
+        LyricsPillButton(tr("android.restoreDefaults"), primary = false, enabled = resetEnabled, modifier = Modifier.weight(1f), onClick = onReset)
+        LyricsPillButton(tr("android.done"), primary = true, enabled = true, modifier = Modifier.weight(1f), onClick = onDone)
     }
 }
 

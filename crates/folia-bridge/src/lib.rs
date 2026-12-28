@@ -50,6 +50,12 @@ pub enum BridgeError {
     Online { reason: String },
 }
 
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct TranslationArg {
+    pub name: String,
+    pub value: String,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum ScanPhase {
     Idle,
@@ -351,12 +357,7 @@ impl FoliaBridge {
     }
 
     pub fn text(&self, language_tag: String, key: String) -> Result<String, BridgeError> {
-        let language = LanguagePreference::System.resolve(Some(&language_tag));
-        let i18n = I18n::new(language).map_err(|error| {
-            tracing::error!(error = &error as &dyn std::error::Error, "translation initialization failed");
-            BridgeError::Translation { reason: error.to_string() }
-        })?;
-        Ok(i18n.t(&key).to_owned())
+        translate(language_tag, key, Vec::new())
     }
 
     pub fn version(&self) -> String {
@@ -1007,3 +1008,17 @@ pub(crate) fn init_tracing() {
 
 // Keep the imported spatial JNI exports in the Android bridge shared library.
 extern crate folia_spatial;
+
+#[uniffi::export]
+pub fn translate(language_tag: String, key: String, args: Vec<TranslationArg>) -> Result<String, BridgeError> {
+    let language = LanguagePreference::System.resolve(Some(&language_tag));
+    let i18n = I18n::new(language).map_err(|error| {
+        tracing::error!(error = &error as &dyn std::error::Error, "translation initialization failed");
+        BridgeError::Translation { reason: error.to_string() }
+    })?;
+    if args.is_empty() {
+        return Ok(i18n.t(&key).to_owned());
+    }
+    let pairs: Vec<(&str, &str)> = args.iter().map(|arg| (arg.name.as_str(), arg.value.as_str())).collect();
+    Ok(i18n.format(&key, &pairs))
+}

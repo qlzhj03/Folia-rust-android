@@ -66,7 +66,7 @@ internal fun AboutSettingsSection(
     val skipped = updater.isSkippedForCurrentView(snapshot)
     val effectivePhase = if (skipped) UpdatePhase.UP_TO_DATE else snapshot.phase
     val channelId = if (updater.channel == UpdateChannel.BETA) "beta" else "stable"
-    val channelOptions = remember { listOf("stable" to "正式版", "beta" to "内测版") }
+    val channelOptions = listOf("stable" to tr("android.channelStable"), "beta" to tr("android.channelBeta"))
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         WindowGroup(null, dark) {
@@ -79,14 +79,14 @@ internal fun AboutSettingsSection(
                 ) {
                     InfoBadge(updater.platformTargetLabel, accent, accent.copy(alpha = 0.13f))
                     if (updater.channel == UpdateChannel.BETA) {
-                        InfoBadge("内测版", accent, accent.copy(alpha = 0.13f))
+                        InfoBadge(tr("android.channelBeta"), accent, accent.copy(alpha = 0.13f))
                     }
                 }
 
                 UpdateStatusBlock(
                     snapshot = snapshot,
                     phase = effectivePhase,
-                    installNotice = updater.installNotice,
+                    installNotice = if (updater.installNoticeKey != null) tr(updater.installNoticeKey!!) else null,
                     ink = ink,
                     accent = accent,
                 )
@@ -98,33 +98,33 @@ internal fun AboutSettingsSection(
                 ) {
                     when (effectivePhase) {
                         UpdatePhase.CHECKING -> {
-                            ActionPill("检查中", ink.copy(alpha = 0.45f), ink.copy(alpha = 0.06f), enabled = false) {}
+                            ActionPill(tr("android.updateChecking"), ink.copy(alpha = 0.45f), ink.copy(alpha = 0.06f), enabled = false) {}
                         }
                         UpdatePhase.DOWNLOADING -> {
-                            ActionPill("下载中", ink.copy(alpha = 0.45f), ink.copy(alpha = 0.06f), enabled = false) {}
+                            ActionPill(tr("android.updateDownloading"), ink.copy(alpha = 0.45f), ink.copy(alpha = 0.06f), enabled = false) {}
                         }
                         UpdatePhase.AVAILABLE -> {
-                            ActionPill("下载更新", Color.White, accent, enabled = interactive) {
+                            ActionPill(tr("android.updateDownload"), Color.White, accent, enabled = interactive) {
                                 updater.downloadNow()
                             }
-                            ActionPill("跳过此版本", ink.copy(alpha = 0.78f), ink.copy(alpha = 0.08f), enabled = interactive) {
+                            ActionPill(tr("android.skipVersion"), ink.copy(alpha = 0.78f), ink.copy(alpha = 0.08f), enabled = interactive) {
                                 updater.skipVersion(snapshot.version)
                             }
                         }
                         UpdatePhase.READY -> {
-                            ActionPill("立即安装", Color.White, accent, enabled = interactive) {
+                            ActionPill(tr("android.installNow"), Color.White, accent, enabled = interactive) {
                                 updater.installApk(context, snapshot.apkPath)
                             }
-                            ActionPill("重新检查", ink.copy(alpha = 0.78f), ink.copy(alpha = 0.08f), enabled = interactive) {
+                            ActionPill(tr("android.recheck"), ink.copy(alpha = 0.78f), ink.copy(alpha = 0.08f), enabled = interactive) {
                                 updater.checkNow(manual = true)
                             }
                         }
                         UpdatePhase.IDLE, UpdatePhase.UP_TO_DATE, UpdatePhase.ERROR -> {
-                            ActionPill("检查更新", Color.White, accent, enabled = interactive) {
+                            ActionPill(tr("android.checkUpdates"), Color.White, accent, enabled = interactive) {
                                 updater.checkNow(manual = true)
                             }
                             if (effectivePhase == UpdatePhase.ERROR && snapshot.url.isNotEmpty()) {
-                                ActionPill("重试下载", ink.copy(alpha = 0.78f), ink.copy(alpha = 0.08f), enabled = interactive) {
+                                ActionPill(tr("android.retryDownload"), ink.copy(alpha = 0.78f), ink.copy(alpha = 0.08f), enabled = interactive) {
                                     updater.downloadNow()
                                 }
                             }
@@ -134,9 +134,9 @@ internal fun AboutSettingsSection(
             }
         }
 
-        WindowGroup("更新选项", dark) {
+        WindowGroup(tr("android.updateOptions"), dark) {
             SettingsDropdownRow(
-                title = "更新频道",
+                title = tr("android.updateChannel"),
                 value = channelId,
                 options = channelOptions,
                 dark = dark,
@@ -150,8 +150,8 @@ internal fun AboutSettingsSection(
                 onDismissChannelMenu()
             }
             AboutToggleRow(
-                title = "启动时自动检查更新",
-                detail = "每 24 小时在后台静默检查一次",
+                title = tr("android.autoCheckUpdates"),
+                detail = tr("android.autoCheckUpdatesDesc"),
                 checked = updater.autoCheckEnabled,
                 dark = dark,
                 onCheckedChange = updater::setAutoCheck,
@@ -183,10 +183,10 @@ internal fun AdvancedSettingsSection(
     val previewBg = if (dark) Color.Black.copy(alpha = 0.24f) else ink.copy(alpha = 0.05f)
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        WindowGroup("诊断日志", dark) {
+        WindowGroup(tr("android.diagnosticLogs"), dark) {
             AboutToggleRow(
-                title = "记录运行日志",
-                detail = "记录登录、歌单、歌词、播放与更新过程",
+                title = tr("android.recordLogs"),
+                detail = tr("android.recordLogsDesc"),
                 checked = logStats.enabled,
                 dark = dark,
             ) { enabled ->
@@ -195,11 +195,11 @@ internal fun AdvancedSettingsSection(
                 logNotice = null
             }
             val summary = if (logBytes > 0L) {
-                "已记录 ${logStats.lineCount} 行 · ${formatBytes(logBytes)}"
+                tr("android.logsSummary", "lines" to logStats.lineCount.toString(), "size" to formatBytes(logBytes))
             } else if (logStats.enabled) {
-                "已开启，等待写入日志"
+                tr("android.logsEnabledWaiting")
             } else {
-                "未开启，开启后可导出用于排查问题"
+                tr("android.logsDisabled")
             }
             WindowText(
                 text = summary,
@@ -246,12 +246,12 @@ internal fun AdvancedSettingsSection(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                ActionPill("导出日志", Color.White, accent, enabled = interactive) {
+                ActionPill(tr("android.exportLogs"), Color.White, accent, enabled = interactive) {
                     logNotice = updater.exportDiagnosticLog(context)
                     logStats = updater.diagnosticLogStats()
                 }
                 ActionPill(
-                    "清空日志",
+                    tr("android.clearLogs"),
                     ink.copy(alpha = 0.78f),
                     ink.copy(alpha = 0.08f),
                     enabled = interactive && logBytes > 0L,
@@ -277,7 +277,7 @@ private fun UpdateStatusBlock(
     when (phase) {
         UpdatePhase.IDLE -> Unit
         UpdatePhase.CHECKING -> {
-            WindowText("正在检查更新", ink.copy(alpha = 0.68f), 13, lineHeight = 19)
+            WindowText(tr("android.updateStatusChecking"), ink.copy(alpha = 0.68f), 13, lineHeight = 19)
             LinearProgressIndicator(
                 modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
                 color = accent,
@@ -285,10 +285,10 @@ private fun UpdateStatusBlock(
             )
         }
         UpdatePhase.UP_TO_DATE -> {
-            WindowText("当前已是最新版本", ink.copy(alpha = 0.68f), 13, lineHeight = 19)
+            WindowText(tr("android.updateUpToDate"), ink.copy(alpha = 0.68f), 13, lineHeight = 19)
         }
         UpdatePhase.AVAILABLE -> {
-            WindowText("发现新版本 v${snapshot.version}", accent, 13, FontWeight.SemiBold, lineHeight = 19)
+            WindowText(tr("android.updateAvailable", "version" to snapshot.version), accent, 13, FontWeight.SemiBold, lineHeight = 19)
             if (snapshot.notes.isNotBlank()) {
                 WindowText(snapshot.notes, ink.copy(alpha = 0.72f), 12, lineHeight = 18)
             }
@@ -304,7 +304,7 @@ private fun UpdateStatusBlock(
             } else {
                 String.format(Locale.ROOT, "%s · %.2f MB/s", formatBytes(done), speedMb)
             }
-            WindowText("正在下载 v${snapshot.version}", accent, 13, FontWeight.SemiBold, lineHeight = 19)
+            WindowText(tr("android.updateDownloadingVersion", "version" to snapshot.version), accent, 13, FontWeight.SemiBold, lineHeight = 19)
             if (total > 0L) {
                 LinearProgressIndicator(
                     progress = { ratio },
@@ -322,13 +322,13 @@ private fun UpdateStatusBlock(
             WindowText(progressText, ink.copy(alpha = 0.65f), 12, lineHeight = 18)
         }
         UpdatePhase.READY -> {
-            WindowText("v${snapshot.version} 已下载并完成校验，可立即安装", accent, 13, FontWeight.SemiBold, lineHeight = 19)
+            WindowText(tr("android.updateReady", "version" to snapshot.version), accent, 13, FontWeight.SemiBold, lineHeight = 19)
             if (snapshot.notes.isNotBlank()) {
                 WindowText(snapshot.notes, ink.copy(alpha = 0.72f), 12, lineHeight = 18)
             }
         }
         UpdatePhase.ERROR -> {
-            WindowText(snapshot.error.ifBlank { "检查更新失败" }, errorColor, 12, lineHeight = 18)
+            WindowText(snapshot.error.ifBlank { tr("android.updateCheckFailed") }, errorColor, 12, lineHeight = 18)
         }
     }
     if (!installNotice.isNullOrBlank()) {
