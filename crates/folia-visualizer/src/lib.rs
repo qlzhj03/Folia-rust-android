@@ -60,6 +60,10 @@ pub struct Scene<'a> {
     pub album: std::borrow::Cow<'a, str>,
     /// Cover or uploaded portrait, already decoded.
     pub portrait: Option<Handle>,
+    /// The previous portrait while a new one fades in.
+    pub portrait_previous: Option<Handle>,
+    /// Fade progress of the current portrait, 1 when settled.
+    pub portrait_fade: f32,
     /// Style-picker and workbench pictures use Monet's static spectrum. Playback reads `audio`.
     pub preview: bool,
     /// Loudness for this frame. Bands are 0–255, the same scale as the original byte analyser.
