@@ -27,6 +27,8 @@ struct Uniforms {
     lc: vec4<f32>,
     lobes: array<vec4<f32>, 8>,
     lobe_sd: array<vec4<f32>, 4>,
+    extra: vec4<f32>,
+    lobe_m: array<vec4<f32>, 8>,
 }
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -335,23 +337,72 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
     let px = in.uv * u.resolution * u.scale;
     let css = in.uv * u.resolution;
     let m = textureSample(mask_tex, samp, in.uv).r;
+    if u.extra.x > 0.5 {
+        let ink = smoothstep(0.12, 0.87, m);
+        let pen = vec3<f32>(1.0, 0.985, 0.93);
+        let rim = textureSample(mask_tex, samp, in.uv - vec2<f32>(1.0, 2.0) / u.resolution).r * 0.42 * (1.0 - ink);
+        let base = textureSample(fog_near_tex, samp, uv).rgb;
+        let bloom = textureSample(fog_far_tex, samp, uv).rgb;
+        var glass = mix(base, bloom, 0.65 * u.mist);
+        glass = mix(glass, u.extra.yzw, 0.32 * u.mist);
+        var col = pen * ink + glass * max(0.0, 1.0 - ink - rim);
+        col = clamp(col, vec3<f32>(0.0, 0.0, 0.0), vec3<f32>(1.0, 1.0, 1.0));
+        if u.encode > 0.5 {
+            col = to_linear(col);
+        }
+        return vec4<f32>(col, 1.0);
+    }
     let fine = vnoise(px / 6.0) * 0.6 + vnoise(px / 2.2) * 0.4;
     let blotch = vnoise(px / 55.0 + vec2<f32>(3.1, 3.1));
-    let th = 0.3 + (fine - 0.5) * 0.22 * 0.6 + (blotch - 0.5) * 0.12;
-    var clear = smoothstep(th - 0.05, th + 0.06, m);
     var breath = 0.0;
+    var melt = 0.0;
     let r1 = mat2x2(vec2<f32>(0.80, -0.60), vec2<f32>(0.60, 0.80)) * px;
     let r2 = mat2x2(vec2<f32>(0.36, 0.93), vec2<f32>(-0.93, 0.36)) * px;
     let bn = vnoise(r1 / 34.0 + vec2<f32>(7.0, 7.0)) * 0.55 + vnoise(r2 / 15.0 + vec2<f32>(2.3, 2.3)) * 0.3 + vnoise(px / 6.5) * 0.15;
+    let bth = 0.3 + (bn - 0.5) * 0.5;
     for (var i: i32 = 0; i < 8; i = i + 1) {
         let lobe = u.lobes[i];
         if lobe.z <= 0.0 { continue; }
         let lq = (css - lobe.xy) / max(lobe.zw, vec2<f32>(1.0, 1.0));
-        if dot(lq, lq) > 1.0 { continue; }
+        let lq2 = dot(lq, lq);
+        if lq2 > 1.0 { continue; }
+        let rr = sqrt(lq2);
+        // The baked puff is a radial gradient: full at the centre, 70% at 0.45, zero at the rim.
+        let fall = select(mix(0.7, 0.0, clamp((rr - 0.45) / 0.549, 0.0, 1.0)), mix(1.0, 0.7, clamp(rr / 0.45, 0.0, 1.0)), rr < 0.45);
         let sd = u.lobe_sd[i / 2];
         let pair = select(sd.zw, sd.xy, (i & 1) == 0);
-        let bth = 0.3 + (bn - 0.5) * 0.5;
-        breath = max(breath, smoothstep(bth - 0.2, bth + 0.25, pair.x) * pair.y * 0.7);
+        let cover = smoothstep(bth - 0.2, bth + 0.25, pair.x * fall);
+        breath = max(breath, cover * pair.y * 0.7);
+        melt = max(melt, cover * u.lobe_m[i].x);
+    }
+    // Old writing under a yielding breath melts and softens before it fades away.
+    var m0 = m;
+    if melt > 0.01 {
+        let rad = melt * 0.014 * u.resolution.y;
+        let a0 = hash(px) * 6.2832;
+        var acc = 0.0;
+        for (var i: i32 = 0; i < 8; i = i + 1) {
+            let a = a0 + f32(i) * 0.7854;
+            let rr = rad * select(0.5, 1.0, (i & 1) == 0);
+            acc += textureSample(mask_tex, samp, in.uv + vec2<f32>(cos(a), sin(a)) * rr / u.resolution).r;
+        }
+        m0 = mix(m, acc / 8.0, melt);
+    }
+    let th = 0.3 + (fine - 0.5) * 0.22 * 0.6 + (blotch - 0.5) * 0.12;
+    var clear = smoothstep(th - 0.05 - 0.12 * melt, th + 0.06 + 0.06 * melt, m0);
+    if breath > 0.001 {
+        let mg = smoothstep(0.0, 0.3, melt);
+        let gr = 0.006 * u.resolution.y;
+        let ga = hash(px + vec2<f32>(17.0, 17.0)) * 6.2832;
+        var gm = 0.0;
+        var gx = m0;
+        for (var i: i32 = 0; i < 4; i = i + 1) {
+            let a = ga + f32(i) * 1.5708;
+            let g = textureSample(mask_tex, samp, in.uv + vec2<f32>(cos(a), sin(a)) * gr / u.resolution).r;
+            gm += g;
+            gx = max(gx, g);
+        }
+        breath = breath * (1.0 - 0.55 * smoothstep(0.0, 0.07, gm * 0.25) * (1.0 - smoothstep(0.1 + 0.1 * mg, 0.15 + 0.35 * mg, gx)));
     }
     let dens = u.mist * (0.82 + 0.3 * vnoise(px / 380.0 + vec2<f32>(u.time * 0.015, u.time * 0.015))) * (0.9 + 0.2 * in.uv.y) + breath * 0.9;
     let haze = vec3<f32>(0.70, 0.74, 0.78);

@@ -81,6 +81,12 @@ const WRITING: &[Item] = &[
         hint_key: Some("options.nebbiaCreditsHint"),
         default: true,
     },
+    Item::Switch {
+        key: "directWrite",
+        label_key: "options.nebbiaDirectWrite",
+        hint_key: Some("options.nebbiaDirectWriteHint"),
+        default: false,
+    },
 ];
 
 const APPEAR: &[Item] = &[

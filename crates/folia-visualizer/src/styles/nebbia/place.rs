@@ -21,15 +21,40 @@ pub type Segment = [f32; 6];
 /// One drop sprite: centre x, y, width, height (CSS pixels), refraction size, alpha.
 pub type Drop = [f32; 6];
 
-#[derive(Default)]
+struct Spot {
+    x: f32,
+    y: f32,
+    r: f32,
+    i: f32,
+    vx: f32,
+    vy: f32,
+    vr: f32,
+    t: f64,
+    last: f64,
+    init: bool,
+}
+
 pub struct Paint {
     pub segments: Vec<Segment>,
     pub drops: Vec<Drop>,
     path: Vec<(f32, f32)>,
+    /// Small raindrops persist across frames, one decision per 20 ms bucket (the original `NebbiaHits.small`).
+    small: Vec<Hit>,
+    hit_bucket: i64,
+    hit_seed: u32,
+    spot: Spot,
 }
 
 fn store() -> &'static Mutex<Paint> {
-    static STORE: Mutex<Paint> = Mutex::new(Paint { segments: Vec::new(), drops: Vec::new(), path: Vec::new() });
+    static STORE: Mutex<Paint> = Mutex::new(Paint {
+        segments: Vec::new(),
+        drops: Vec::new(),
+        path: Vec::new(),
+        small: Vec::new(),
+        hit_bucket: -1,
+        hit_seed: 0,
+        spot: Spot { x: 0.0, y: 0.0, r: 0.0, i: 0.0, vx: 0.0, vy: 0.0, vr: 0.0, t: 0.0, last: -1.0, init: false },
+    });
     &STORE
 }
 
@@ -44,12 +69,15 @@ pub struct Knobs {
     pub refog: f64,
     pub rain_hit: f32,
     pub rain_big: f32,
+    pub direct_write: bool,
 }
 
 /// What the window shader needs besides the textures.
 pub struct Drive {
     pub lobes: [[f32; 4]; 8],
     pub lobe_sd: [[f32; 4]; 4],
+    /// Melt amount (B channel) for each lobe: how much old writing under the breath is blurred.
+    pub lobe_m: [[f32; 4]; 8],
     /// Spotlight target x, y and radius in CSS pixels, then its intensity 0..1.
     pub spot: [f32; 4],
 }
@@ -57,23 +85,43 @@ pub struct Drive {
 /// Collects this frame's segments and drops into the shared buffers and returns the rest.
 pub fn paint(scene: &Scene, time: f64, width: f32, height: f32, knobs: &Knobs, energy: f32) -> Drive {
     let mut held = store().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let Paint { segments, drops, path } = &mut *held;
+    let Paint { segments, drops, path, small, hit_bucket, hit_seed, spot } = &mut *held;
     segments.clear();
     drops.clear();
     path.clear();
     let mut pen = Pen { out: segments, path, m: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], k: 1.0 };
-    let mut glass = Glass { pen: &mut pen, drops, knobs };
+    let mut glass = Glass { pen: &mut pen, drops, knobs, small, hit_bucket, hit_seed };
+    if knobs.direct_write {
+        for line in &scene.lines {
+            if time < line.t - 0.5 {
+                continue;
+            }
+            let opacity = (1.0 - smooth((time - line.fog_at) / knobs.refog)) as f32 * line.yield_factor(time);
+            if opacity > 0.002 {
+                for c in &line.chars {
+                    glass.char(c, time, opacity, 0.0, None);
+                }
+            }
+        }
+        return Drive {
+            lobes: [[0.0; 4]; 8],
+            lobe_sd: [[0.0; 4]; 4],
+            lobe_m: [[0.0; 4]; 8],
+            spot: spot.update(scene, time),
+        };
+    }
     for line in &scene.lines {
         if time >= line.t - 0.5 {
             glass.line(line, time);
         }
     }
     glass.hits(scene, time, width, height, energy);
-    let mut drive = Drive { lobes: [[0.0; 4]; 8], lobe_sd: [[0.0; 4]; 4], spot: spot(scene, time) };
+    let mut drive =
+        Drive { lobes: [[0.0; 4]; 8], lobe_sd: [[0.0; 4]; 4], lobe_m: [[0.0; 4]; 8], spot: spot.update(scene, time) };
     let mut n = 0;
     for (index, line) in scene.lines.iter().enumerate() {
-        n = push_breath(&mut drive, line, index, time, line.breath_at, line.breath_until, n);
-        n = push_breath(&mut drive, line, index, time, line.appear_breath_at, line.appear_breath_until, n);
+        n = push_breath(&mut drive, line, index, time, line.breath_at, line.breath_until, line.breath_dur, true, n);
+        n = push_breath(&mut drive, line, index, time, line.appear_breath_at, line.appear_breath_until, 1.2, false, n);
     }
     drive
 }
@@ -129,6 +177,9 @@ struct Glass<'a, 'p> {
     pen: &'a mut Pen<'p>,
     drops: &'a mut Vec<Drop>,
     knobs: &'a Knobs,
+    small: &'a mut Vec<Hit>,
+    hit_bucket: &'a mut i64,
+    hit_seed: &'a mut u32,
 }
 
 const SCREEN: [f32; 6] = [MASK_SCALE, 0.0, 0.0, MASK_SCALE, 0.0, 0.0];
@@ -147,28 +198,32 @@ impl Glass<'_, '_> {
     fn line(&mut self, line: &Line, time: f64) {
         let refog = self.knobs.refog;
         let yf = line.yield_factor(time);
-        let Some(wipe) = line.wipe.as_ref().filter(|_| line.fingers) else {
-            let v = (1.0 - smooth((time - line.fog_at) / refog)) as f32 * yf;
+        let ym = line.yield_mask(time);
+        if !line.fingers || line.breath_at.is_finite() {
+            let v = (1.0 - smooth((time - line.fog_at) / refog)) as f32 * ym;
             let vb = (1.0 - smooth((time - line.fog_at - BEAD_HOLD) / (refog * 3.0))) as f32 * yf;
-            if vb > 0.002 {
+            if vb > 0.002 || v > 0.002 {
                 for c in &line.chars {
                     self.char(c, time, v, vb, None);
                 }
             }
             return;
-        };
-        let early = if line.breath_at.is_finite() { f64::NEG_INFINITY } else { line.yield_at - wipe.dur - 0.9 };
+        }
+        let Some(wipe) = line.wipe.as_ref() else { return };
+        let early = line.yield_at - wipe.dur - 0.9;
         let t0 = if line.fog_at > early && early >= line.end { early } else { line.fog_at };
         let ue = ((time - t0) / wipe.dur).clamp(0.0, 1.0) as f32;
-        let vw = (1.0 - smooth((time - t0 - wipe.dur - 0.5) / refog)) as f32 * yf;
+        let back = (1.0 - smooth((time - t0 - wipe.dur - 0.5) / refog)) as f32;
+        let vw = back * ym;
+        let vs = back * yf;
         let vbw = (1.0 - smooth((time - t0 - wipe.dur - 0.5 - BEAD_HOLD) / (refog * 3.0))) as f32 * yf;
-        if vbw <= 0.002 {
+        if vbw <= 0.002 && vw <= 0.002 {
             return;
         }
         let swept = (ue > 0.0).then_some((wipe, ue));
         for c in &line.chars {
             if ue <= 0.0 {
-                self.char(c, time, yf, yf, None);
+                self.char(c, time, ym, yf, None);
             } else {
                 self.char(c, time, vw, vbw, swept);
             }
@@ -177,16 +232,16 @@ impl Glass<'_, '_> {
             return;
         }
         self.pen.transform(SCREEN);
-        if vw > 0.002 {
+        if vs > 0.002 {
             for st in &wipe.streaks {
                 let lp = Wipe::progress(st, ue);
                 if lp > 0.0 {
                     partial_streak(self.pen, &st.pts, lp);
-                    self.pen.stroke(st.w, vw);
+                    self.pen.stroke(st.w, vs);
                 }
             }
         }
-        if ue >= 1.0 {
+        if ue >= 1.0 && vbw > 0.002 {
             for &(x, y, r) in &wipe.beads {
                 self.put(x, y, r * (0.55 + 0.45 * vbw), vbw, 1.0, 1.0);
             }
@@ -207,7 +262,10 @@ impl Glass<'_, '_> {
             clarity *= a;
             bead_v *= a;
         }
-        let gap = (0.06 / f64::from(self.knobs.write_speed)).min(c.wd * 0.08);
+        let mut gap = (0.06 / f64::from(self.knobs.write_speed)).min(c.wd * 0.08);
+        if self.knobs.direct_write {
+            gap = gap.min(c.wd * 0.3 / g.strokes.len() as f64);
+        }
         let ink_time = c.wd - gap * (g.strokes.len() as f64 - 1.0);
         let mut local = time - c.start();
         let (sn, cs) = c.rot.sin_cos();
@@ -239,7 +297,7 @@ impl Glass<'_, '_> {
                 partial_stroke(self.pen, st, drawn);
                 self.pen.stroke(width, clarity);
             }
-            if !fade_in {
+            if !fade_in && !self.knobs.direct_write {
                 for b in c.beads[si].iter().take_while(|b| b.s <= drawn) {
                     let off = width / 2.0 + (b.r * 0.7 + b.j * 1.5) / c.s;
                     let (x, y) = to_screen(c, b.x + b.nx * off, b.y + b.ny * off);
@@ -315,23 +373,42 @@ impl Glass<'_, '_> {
         }
         let level = f64::from(energy);
         let rate = (0.15 + 7.0 * level * level) * f64::from(self.knobs.rain_hit) * BUCKET;
-        if rate <= 0.0 {
-            return;
-        }
         let k = width.min(height) / 720.0;
-        let last = (time / BUCKET).floor() as i64;
-        for b in (last - (life / BUCKET).ceil() as i64).max(0)..=last {
-            let mut rnd = Rng((scene.seed ^ 0x5ad1).wrapping_add((b as u32).wrapping_mul(0x9e37_79b1)));
-            if rnd.next() >= rate {
-                continue;
+        let bucket = (time / BUCKET).floor() as i64;
+        let max_age = (life / BUCKET).ceil() as i64;
+        if *self.hit_seed != scene.seed {
+            self.small.clear();
+            *self.hit_bucket = -1;
+            *self.hit_seed = scene.seed;
+        }
+        if bucket < *self.hit_bucket || bucket - *self.hit_bucket > max_age {
+            self.small.clear();
+            *self.hit_bucket = bucket - max_age;
+        }
+        if rate > 0.0 {
+            for b in (*self.hit_bucket + 1)..=bucket {
+                let mut rnd = Rng((scene.seed ^ 0x5ad1).wrapping_add((b as u32).wrapping_mul(0x9e37_79b1)));
+                if rnd.next() >= rate {
+                    continue;
+                }
+                let t = (b as f64 + rnd.next()) * BUCKET;
+                let x = width * (0.03 + 0.94 * rnd.unit());
+                let y = height * (0.03 + 0.94 * rnd.unit());
+                self.small.push(Hit {
+                    t,
+                    x,
+                    y,
+                    r: (2.0 + rnd.unit() * 3.5) * k,
+                    sat: Vec::new(),
+                    seed: rnd.unit() * 100.0,
+                });
             }
-            let t = (b as f64 + rnd.next()) * BUCKET;
-            let x = width * (0.03 + 0.94 * rnd.unit());
-            let y = height * (0.03 + 0.94 * rnd.unit());
-            let small = Hit { t, x, y, r: (2.0 + rnd.unit() * 3.5) * k, sat: Vec::new(), seed: rnd.unit() * 100.0 };
-            if small.t <= time {
-                self.hit(&small, false, 1.0, time, refog);
-            }
+        }
+        *self.hit_bucket = bucket;
+        self.small.retain(|hit| hit.t >= time - life);
+        let due: Vec<Hit> = self.small.iter().filter(|hit| hit.t <= time).cloned().collect();
+        for hit in &due {
+            self.hit(hit, false, 1.0, time, refog);
         }
     }
 
@@ -412,39 +489,103 @@ fn trail(pen: &mut Pen<'_>, x: f32, (y0, y1): (f32, f32), width: f32, v: f32, se
     }
 }
 
-/// The two spotlights aim at the character being written, sliding to the next one while it is written, and
-/// go out 0.8 s after the line is done (the original `NebbiaSpot` with its easing as a function of time).
-fn spot(scene: &Scene, time: f64) -> [f32; 4] {
-    for line in scene.lines.iter().rev() {
-        if time < line.t - 0.05 || time > line.done + 0.8 {
-            continue;
+/// The two spotlights aim at the character being written, slide to the next one while it is written, and
+/// go out 0.8 s after the line is done (the original `NebbiaSpot`: a smoothed clock and a critically damped
+/// spring on the target, integrated in small substeps).
+impl Spot {
+    fn update(&mut self, scene: &Scene, now: f64) -> [f32; 4] {
+        let reset = self.last < 0.0 || now < self.last - 0.1 || now - self.last > 0.5;
+        let dt = if reset { 0.0 } else { (now - self.last).clamp(0.0, 0.1) };
+        self.last = now;
+        if reset {
+            self.init = false;
+            self.i = 0.0;
         }
-        let written = |c: &&Char| c.glyph.is_some() && c.start() <= time;
-        let latest = line.chars.iter().enumerate().filter(|(_, c)| written(c));
-        let Some((k, c)) = latest.max_by(|a, b| a.1.start().total_cmp(&b.1.start())) else {
-            continue;
-        };
-        let first = line.chars.iter().filter(|c| c.glyph.is_some()).map(Char::start).fold(f64::INFINITY, f64::min);
-        let on = (1.0 - (-(time - first) / 0.15).exp()) as f32;
-        let Some(next) = line.chars[k + 1..].iter().find(|c| c.glyph.is_some()) else {
-            return [c.x, c.y, c.s, on];
-        };
-        let u = smooth((time - c.start()) / (next.start() - c.start()).max(0.05)) as f32;
-        return [c.x + (next.x - c.x) * u, c.y + (next.y - c.y) * u, c.s + (next.s - c.s) * u, on];
+        self.t += dt;
+        if (now - self.t).abs() > 0.25 || dt == 0.0 {
+            self.t = now;
+        } else {
+            self.t += (now - self.t) * (1.0 - (-dt / 0.3).exp());
+        }
+        let t = self.t;
+        let start = |c: &Char| if c.appear_dur > 0.0 { c.t } else { c.wt };
+        let end = |c: &Char| start(c) + if c.appear_dur > 0.0 { c.appear_dur } else { c.wd };
+        let line_done =
+            |line: &Line| line.chars.iter().filter(|c| c.glyph.is_some()).map(&end).fold(line.end, f64::max);
+        let mut current: Option<(&Char, Option<&Char>)> = None;
+        for line in scene.lines.iter().rev() {
+            if t < line.t - 0.05 || t > line_done(line) + 0.8 {
+                continue;
+            }
+            let mut k: Option<usize> = None;
+            for (i, c) in line.chars.iter().enumerate() {
+                if c.glyph.is_some() && start(c) <= t && k.is_none_or(|k| start(c) >= start(&line.chars[k])) {
+                    k = Some(i);
+                }
+            }
+            let Some(k) = k else { continue };
+            let next = line.chars[k + 1..].iter().find(|c| c.glyph.is_some());
+            current = Some((&line.chars[k], next));
+            break;
+        }
+        if let Some((c, next)) = current {
+            let u = next.map_or(0.0, |next| smooth((t - start(c)) / (start(next) - start(c)).max(0.05)) as f32);
+            let (gx, gy, gr) = match next {
+                Some(next) => (c.x + (next.x - c.x) * u, c.y + (next.y - c.y) * u, c.s + (next.s - c.s) * u),
+                None => (c.x, c.y, c.s),
+            };
+            if !self.init || dt == 0.0 {
+                self.x = gx;
+                self.y = gy;
+                self.r = gr;
+                self.vx = 0.0;
+                self.vy = 0.0;
+                self.vr = 0.0;
+                self.init = true;
+            }
+            if dt > 0.0 {
+                let w = 10.0f32;
+                let n = (dt / 0.008).ceil().max(1.0) as usize;
+                let h = (dt / n as f64) as f32;
+                for _ in 0..n {
+                    self.vx += (w * w * (gx - self.x) - 2.0 * w * self.vx) * h;
+                    self.x += self.vx * h;
+                    self.vy += (w * w * (gy - self.y) - 2.0 * w * self.vy) * h;
+                    self.y += self.vy * h;
+                    self.vr += (w * w * (gr - self.r) - 2.0 * w * self.vr) * h;
+                    self.r += self.vr * h;
+                }
+            }
+        }
+        let target = if current.is_some() { 1.0 } else { 0.0 };
+        if dt == 0.0 {
+            self.i = target;
+        } else {
+            let tau = if current.is_some() { 0.15 } else { 0.5 };
+            self.i += (target - self.i) * (1.0 - (-dt / tau).exp()) as f32;
+        }
+        [self.x, self.y, self.r, self.i]
     }
-    let gone = scene.lines.iter().filter(|line| line.done + 0.8 < time).max_by(|a, b| a.done.total_cmp(&b.done));
-    let Some(line) = gone else { return [0.0; 4] };
-    let Some(c) = line.chars.iter().rev().find(|c| c.glyph.is_some()) else { return [0.0; 4] };
-    [c.x, c.y, c.s, (-(time - line.done - 0.8) / 0.5).exp() as f32]
 }
 
 /// A breath of mist over a line, from `at` until it thins out after `until`: one ellipse over the line and
 /// a ring of smaller puffs. Up to eight lobes in all.
-fn push_breath(drive: &mut Drive, line: &Line, index: usize, time: f64, at: f64, until: f64, mut n: usize) -> usize {
+#[allow(clippy::too_many_arguments)]
+fn push_breath(
+    drive: &mut Drive,
+    line: &Line,
+    index: usize,
+    time: f64,
+    at: f64,
+    until: f64,
+    spread: f64,
+    melt: bool,
+    mut n: usize,
+) -> usize {
     if n >= 8 || !at.is_finite() || time < at || !line.rect.x0.is_finite() {
         return n;
     }
-    let spread = 0.3;
+    let spread = spread.max(0.3);
     let shape = 1.0 - smooth((time - until.max(at + spread)) / 8.0);
     if shape <= 0.002 {
         return n;
@@ -453,13 +594,18 @@ fn push_breath(drive: &mut Drive, line: &Line, index: usize, time: f64, at: f64,
     let e = 1.0 - (1.0 - u).powi(3);
     let kx = (0.7 + 0.3 * e) as f32;
     let ky = (0.08 + 0.92 * e) as f32;
-    let dense = (u * 4.0).clamp(0.0, 1.0) as f32;
+    let dense = smooth((u * 1.4).clamp(0.0, 1.0)) as f32;
+    let blur = if melt {
+        (smooth((u * 2.5).clamp(0.0, 1.0)) * (1.0 - smooth(((u - 0.8) / 0.2).clamp(0.0, 1.0)))) as f32
+    } else {
+        0.0
+    };
     let rect = line.rect;
     let cx = (rect.x0 + rect.x1) / 2.0;
     let cy = (rect.y0 + rect.y1) / 2.0;
     let rx = ((rect.x1 - rect.x0) / 2.0 + rect.s * 0.3) * kx;
     let ry = ((rect.y1 - rect.y0) / 2.0 + rect.s * 0.3) * ky;
-    write_lobe(drive, n, [cx, cy, rx * 0.95, ry * 0.95], shape as f32, dense);
+    write_lobe(drive, n, [cx, cy, rx * 0.95, ry * 0.95], shape as f32, dense, blur);
     n += 1;
     let mut rng = Rng((index as u32).wrapping_mul(6151).wrapping_add(29));
     let extra = 5 + i32::from(rng.next() < 0.5);
@@ -471,18 +617,19 @@ fn push_breath(drive: &mut Drive, line: &Line, index: usize, time: f64, at: f64,
         let a = (k as f64 + rng.next() * 0.6) / f64::from(extra) * std::f64::consts::TAU;
         let r = r0 * (0.45 + rng.unit() * 0.25);
         let lobe = [cx + (a.cos() as f32) * rx * 0.6, cy + (a.sin() as f32) * ry * 0.6, r, r];
-        write_lobe(drive, n, lobe, shape as f32, dense);
+        write_lobe(drive, n, lobe, shape as f32, dense, blur);
         n += 1;
     }
     n
 }
 
-fn write_lobe(drive: &mut Drive, n: usize, lobe: [f32; 4], shape: f32, dense: f32) {
+fn write_lobe(drive: &mut Drive, n: usize, lobe: [f32; 4], shape: f32, dense: f32, melt: f32) {
     drive.lobes[n] = lobe;
     let pair = &mut drive.lobe_sd[n / 2];
     let at = if n.is_multiple_of(2) { 0 } else { 2 };
     pair[at] = shape;
     pair[at + 1] = dense;
+    drive.lobe_m[n][0] = melt;
 }
 
 /// One character for the shelf thumbnails, which have no street shader. `x`/`y` are from the stage centre.

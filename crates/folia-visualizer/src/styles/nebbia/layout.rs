@@ -208,7 +208,7 @@ fn build(lyrics: &Lyrics, width: f32, height: f32, font_scale: f32, tuning: &Val
     let sources = sources(lyrics, tuning, list);
     let layouts = members(tuning, list, "layouts");
     let jitter = tuning.number(list, "jitter");
-    let fades = members(tuning, list, "fade");
+    let fades = if tuning.flag(list, "directWrite") { vec!["fog".to_owned()] } else { members(tuning, list, "fade") };
     let seed = song_seed(lyrics);
     let spans: Vec<Span> = sources
         .iter()
@@ -1096,13 +1096,15 @@ fn source_line(line: &Line, next: f64, credits: bool, doodle: f32) -> Source {
     let mut times = Vec::new();
     let mut owner = Vec::new();
     for (w, word) in line.words.iter().enumerate() {
-        let step = (word.end - word.start).max(0.0) / word.text.chars().count().max(1) as f64;
-        for (i, ch) in word.text.chars().enumerate() {
-            if ch.is_whitespace() {
-                continue;
-            }
+        let pieces = folia_lyrics::graphemes(&word.text);
+        let step = (word.end - word.start).max(0.0) / pieces.len().max(1) as f64;
+        for (i, range) in pieces.iter().enumerate() {
+            let grapheme = &word.text[range.clone()];
+            let Some(ch) = grapheme.chars().find(|ch| !ch.is_whitespace()) else { continue };
+            let start = word.start + step * i as f64;
+            let end = if i + 1 == pieces.len() { word.end } else { word.start + step * (i + 1) as f64 };
             chars.push(ch);
-            times.push((word.start + step * i as f64, step));
+            times.push((start, (end - start).max(0.0)));
             owner.push(w);
         }
     }
