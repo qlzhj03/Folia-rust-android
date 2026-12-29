@@ -533,7 +533,18 @@ fn plate(frame: &mut Frame, scene: &Scene<'_>, place: Place, rect: Rectangle, ra
         &Path::rounded_rectangle(rect.position(), rect.size(), Radius::from(radius)),
         color(scene.theme.primary, 0.08 * progress),
     );
+    if let Some(previous) = scene.portrait_previous.as_ref().filter(|_| scene.portrait_fade < 1.0) {
+        draw_cover(frame, place, previous, rect, radius, progress);
+    }
     let Some(handle) = scene.portrait.as_ref() else { return };
+    let fade = if scene.portrait_previous.is_some() { scene.portrait_fade.clamp(0.0, 1.0) } else { 1.0 };
+    draw_cover(frame, place, handle, rect, radius, progress * fade);
+}
+
+fn draw_cover(frame: &mut Frame, place: Place, handle: &Handle, rect: Rectangle, radius: f32, opacity: f32) {
+    if opacity <= 0.0 {
+        return;
+    }
     let (width, height) = match handle {
         Handle::Rgba { width, height, .. } => (*width as f32, *height as f32),
         _ => (1.0, 1.0),
@@ -546,7 +557,7 @@ fn plate(frame: &mut Frame, scene: &Scene<'_>, place: Place, rect: Rectangle, ra
         let h = rect.width / aspect.max(1.0e-3);
         Rectangle { y: rect.y + (rect.height - h) / 2.0, height: h, ..rect }
     };
-    let mut image = canvas::Image::new(handle.clone()).opacity(progress);
+    let mut image = canvas::Image::new(handle.clone()).opacity(opacity);
     image.border_radius = Radius::from(radius);
     place.clip(frame, rect, |inner| inner.draw_image(cover, image));
 }

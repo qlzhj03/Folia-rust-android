@@ -201,6 +201,10 @@ struct Poster {
     nebbia_clock: f64,
     portrait: Option<Handle>,
     custom: Option<(String, Handle)>,
+    shown_portrait: Option<Handle>,
+    portrait_previous: Option<Handle>,
+    portrait_fade: f32,
+    portrait_fade_from: Option<Instant>,
     pending_offset: Option<f32>,
     mobile_insets: [f32; 4],
     retry_cover: Option<Instant>,
@@ -279,6 +283,10 @@ impl Poster {
             nebbia_clock: -1.0,
             portrait: None,
             custom: None,
+            shown_portrait: None,
+            portrait_previous: None,
+            portrait_fade: 1.0,
+            portrait_fade_from: None,
             pending_offset: None,
             mobile_insets: [0.; 4],
             retry_cover: None,
@@ -292,6 +300,8 @@ impl Poster {
             self.token = Some(input.token);
             self.state = SceneState::default();
             self.portrait = None;
+            self.portrait_fade_from = None;
+            self.portrait_fade = 1.0;
             self.retry_cover = Some(Instant::now());
             self.events.clear();
         }
@@ -380,6 +390,23 @@ impl Poster {
             }
         }
         let theme = if dark { Theme::MIDNIGHT } else { Theme { background: Rgb::hex(0xf9f7f3), ..Theme::DAYLIGHT } };
+        let desired = self.custom.as_ref().map(|(_, handle)| handle.clone()).or_else(|| self.portrait.clone());
+        if let Some(next) = desired.filter(|next| self.shown_portrait.as_ref() != Some(next)) {
+            self.portrait_previous = self.shown_portrait.replace(next);
+            self.portrait_fade_from = self.portrait_previous.as_ref().map(|_| Instant::now());
+            self.portrait_fade = if self.portrait_previous.is_some() { 0.0 } else { 1.0 };
+            self.presented = None;
+        }
+        if let Some(start) = self.portrait_fade_from {
+            let elapsed = Instant::now().saturating_duration_since(start).as_secs_f32();
+            let progress = (elapsed / 0.9).clamp(0.0, 1.0);
+            self.portrait_fade = progress;
+            self.presented = None;
+            if progress >= 1.0 {
+                self.portrait_previous = None;
+                self.portrait_fade_from = None;
+            }
+        }
         let appearance = folia_visualizer::MonetAppearance {
             shell_capsule: true,
             native_ticker: true,
@@ -412,7 +439,9 @@ impl Poster {
             stage: None,
             preview: false,
             backdrop: false,
-            portrait: self.custom.as_ref().map(|(_, h)| h.clone()).or_else(|| self.portrait.clone()),
+            portrait: self.shown_portrait.clone(),
+            portrait_previous: self.portrait_previous.clone(),
+            portrait_fade: self.portrait_fade,
             tuning: std::borrow::Cow::Borrowed(&self.tuning),
         });
         let bounds = Rectangle::with_size(size);
